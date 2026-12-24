@@ -34,13 +34,14 @@ struct VkHandles {
 struct Vk : VkHandles {
     Options opt;
     VkPhysicalDevice pd{}; VkQueue q{}; uint32_t qf = 0; VkQueue q2{};
+    VkQueue qc{}, qt{}; uint32_t cf = ~0u, tf = ~0u;         // queues of separate compute and transfer families, if the GPU has them
     VkPhysicalDeviceProperties props{}; VkPhysicalDeviceMemoryProperties mem{};
     VkQueueFamilyProperties qprops{};
     std::set<std::string> exts, allExts, feats, allFeats;     // enabled / reported
     Vk(const Options&, void* win, const Tests&);
     Vk(const Vk& parent, const Tests&, const std::vector<std::string>& extra);   // side device: the parent's features plus `extra`
     // Queues must not be used by two threads at once; everything that can run during --stability submits through these.
-    std::unique_lock<std::mutex> lock(VkQueue x) const { return std::unique_lock(qm_[x != q]); }
+    std::unique_lock<std::mutex> lock(VkQueue x) const { return std::unique_lock(qm_[x == q ? 0 : x == q2 ? 1 : x == qc ? 2 : 3]); }
     VkResult submit(VkQueue x, uint32_t n, const VkSubmitInfo* i, VkFence f) const { auto l = lock(x); return vkQueueSubmit(x, n, i, f); }
     VkResult submit(VkQueue x, const VkSubmitInfo& i, VkFence f = VK_NULL_HANDLE) const { return submit(x, 1, &i, f); }
     void idle() const;                                   // like vkDeviceWaitIdle, but gives up after --gpu-timeout
@@ -49,10 +50,10 @@ struct Vk : VkHandles {
     template <class T> T propsOf(VkStructureType st) const { T p{}; p.sType = st; VkPhysicalDeviceProperties2 p2{VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_PROPERTIES_2, &p}; vkGetPhysicalDeviceProperties2(pd, &p2); return p; }
     VkFormatFeatureFlags fmt(VkFormat f) const { VkFormatProperties p; vkGetPhysicalDeviceFormatProperties(pd, f, &p); return p.optimalTilingFeatures; }
     uint32_t memType(uint32_t bits, VkMemoryPropertyFlags want, VkMemoryPropertyFlags prefer = 0) const;
-    // "" if available. Forms: featureBit, VK_ext_name, api:1.N, wsi
+    // "" if available. Forms: featureBit, VK_ext_name, api:1.N, wsi, queue:compute, queue:transfer
     std::string missing(const std::string& need) const;
 private:
-    mutable std::mutex qm_[2];
+    mutable std::mutex qm_[4];
     void createDevice(const Tests&, const std::vector<std::string>& extra);
 };
 struct Buf { VkBuffer b{}; VkDeviceMemory m{}; VkDeviceSize size = 0; void* map = nullptr; VkDeviceAddress addr = 0; };
@@ -74,7 +75,7 @@ struct Spec { std::vector<uint32_t> v; };      // constant_id 0..n-1
 // Graphics pipeline description with sane defaults; tests tweak members directly.
 struct GP {
     std::vector<std::pair<VkShaderStageFlagBits, std::string>> st;
-    std::vector<VkVertexInputBindingDescription> vb; std::vector<VkVertexInputAttributeDescription> va; const void* viNext = nullptr;
+    std::vector<VkVertexInputBindingDescription> vb; std::vector<VkVertexInputAttributeDescription> va; const void* viNext = nullptr; const void* vpNext = nullptr;
     VkPrimitiveTopology topo = VK_PRIMITIVE_TOPOLOGY_TRIANGLE_LIST; VkBool32 restart = 0; uint32_t patch = 3;
     VkPipelineRasterizationStateCreateInfo rs{VK_STRUCTURE_TYPE_PIPELINE_RASTERIZATION_STATE_CREATE_INFO};
     VkPipelineMultisampleStateCreateInfo ms{VK_STRUCTURE_TYPE_PIPELINE_MULTISAMPLE_STATE_CREATE_INFO};
@@ -99,7 +100,7 @@ public:
     std::function<void(float)> step;                     // CPU work / own submits, once per game frame
     std::function<void()> check;                         // inspects results produced at t = 0
     const Img* view = nullptr; Img viewImg; Buf viewBuf; int viewLayer = 0;   // what the in-game core displays
-    explicit Env(Vk&, VkQueue only = VK_NULL_HANDLE); ~Env();   // only: used by one stress thread, which waits for its own work
+    explicit Env(Vk&, VkQueue only = VK_NULL_HANDLE, uint32_t family = ~0u); ~Env();   // only: used by one stress thread, which waits for its own work
     Env(const Env&) = delete;
     void openSide(const Tests&, const std::vector<std::string>& features);
     Env& side() { return *side_; }                       // the test's own device, when TestDef::side is set

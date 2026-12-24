@@ -9,8 +9,8 @@ Write ub(uint32_t n, const Buf& b) { Write w{n, VK_DESCRIPTOR_TYPE_UNIFORM_BUFFE
 Write tx(uint32_t n, const Img& i, VkSampler s) { Write w{n, VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER}; w.img = {s, i.v, VK_IMAGE_LAYOUT_GENERAL}; return w; }
 Write si(uint32_t n, const Img& i) { Write w{n, VK_DESCRIPTOR_TYPE_STORAGE_IMAGE}; w.img = {VK_NULL_HANDLE, i.v, VK_IMAGE_LAYOUT_GENERAL}; return w; }
 
-Env::Env(Vk& v, VkQueue only) : shared_(!only), vk(v), dev(v.dev), queue(only ? only : v.q) {
-    VkCommandPoolCreateInfo ci{VK_STRUCTURE_TYPE_COMMAND_POOL_CREATE_INFO, nullptr, VK_COMMAND_POOL_CREATE_RESET_COMMAND_BUFFER_BIT, vk.qf};
+Env::Env(Vk& v, VkQueue only, uint32_t family) : shared_(!only), vk(v), dev(v.dev), queue(only ? only : v.q) {
+    VkCommandPoolCreateInfo ci{VK_STRUCTURE_TYPE_COMMAND_POOL_CREATE_INFO, nullptr, VK_COMMAND_POOL_CREATE_RESET_COMMAND_BUFFER_BIT, family == ~0u ? vk.qf : family};
     VK(vkCreateCommandPool(dev, &ci, nullptr, &pool)); defer([this] { vkDestroyCommandPool(dev, pool, nullptr); });
 }
 Env::~Env() {
@@ -120,7 +120,7 @@ VkPipeline Env::gfx(GP& g) {
     VkPipelineVertexInputStateCreateInfo vi{VK_STRUCTURE_TYPE_PIPELINE_VERTEX_INPUT_STATE_CREATE_INFO, g.viNext, 0, (uint32_t)g.vb.size(), g.vb.data(), (uint32_t)g.va.size(), g.va.data()};
     VkPipelineInputAssemblyStateCreateInfo ia{VK_STRUCTURE_TYPE_PIPELINE_INPUT_ASSEMBLY_STATE_CREATE_INFO, nullptr, 0, g.topo, g.restart};
     VkPipelineTessellationStateCreateInfo ts{VK_STRUCTURE_TYPE_PIPELINE_TESSELLATION_STATE_CREATE_INFO, nullptr, 0, g.patch};
-    VkPipelineViewportStateCreateInfo vp{VK_STRUCTURE_TYPE_PIPELINE_VIEWPORT_STATE_CREATE_INFO, nullptr, 0, g.views, nullptr, g.views, nullptr};
+    VkPipelineViewportStateCreateInfo vp{VK_STRUCTURE_TYPE_PIPELINE_VIEWPORT_STATE_CREATE_INFO, g.vpNext, 0, g.views, nullptr, g.views, nullptr};
     for (auto d : g.dyn) if (d == VK_DYNAMIC_STATE_VIEWPORT_WITH_COUNT) vp.viewportCount = vp.scissorCount = 0;
     while (g.blend.size() < g.fmts.size()) g.blend.push_back(g.blend.back());
     g.cb.attachmentCount = (uint32_t)std::min(g.blend.size(), g.fmts.size()); g.cb.pAttachments = g.blend.data();

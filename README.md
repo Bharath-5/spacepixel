@@ -5,7 +5,8 @@ graphics card. Play it yourself, let it play itself, or use it to stress a GPU f
 
 ![Gameplay](docs/images/gameplay.gif)
 
-- 156 feature tests in 8 sectors, from basic buffers to ray tracing, mesh shaders and full 3D scenes
+- 263 feature tests in 12 sectors, from basic buffers to ray tracing, mesh shaders, matrix maths and full 3D scenes
+- Vendor extensions from AMD, NVIDIA, Intel, Arm and Mesa, tested when your GPU offers them
 - Each result is read back from the GPU and compared with the expected value. "It didn't crash" is not a pass
 - Pass, fail and skip counts, with average FPS and GPU time for each feature
 - A stability mode that loads the GPU from several threads and checks every result
@@ -51,12 +52,19 @@ failed, amber skipped, dark still to come. Losing your ship costs score, but nev
 |---|---|---|
 | 1 Launch Bay | Memory, buffers, copies, synchronization, descriptors | 12 |
 | 2 Asteroid Belt | Drawing, blending, depth, textures, multisampling | 29 |
-| 3 Nebula | Compute, tessellation, geometry shaders, queries, sparse memory | 18 |
-| 4 Warp Gate | Vulkan 1.1 and 1.2 | 24 |
+| 3 Nebula | Compute, tessellation, geometry shaders, queries, sparse memory | 19 |
+| 4 Warp Gate | Vulkan 1.1 and 1.2 | 25 |
 | 5 Ion Storm | Vulkan 1.3 and 1.4 | 26 |
 | 6 Mothership | Ray tracing, mesh shaders, other extensions, presentation | 29 |
 | 7 Event Horizon | Robustness, descriptor heaps, present timing, variable pointers | 14 |
 | 8 Deep Field | 3D scenes: meshes and depth, perspective, shadow mapping, skybox | 4 |
+| 9 Dry Dock | Separate compute and transfer queues, and the less common parts of core Vulkan | 33 |
+| 10 Nova Core | All ray tracing stages, cooperative matrices, new number formats, generated commands | 17 |
+| 11 Outer Rim | Recent extensions: device address commands, pipeline binaries, feedback loops, HDR | 34 |
+| 12 Xenotech | Vendor extensions: AMD, NVIDIA, Intel, Mesa, Arm | 21 |
+
+No GPU supports everything, so some tests are always skipped. If you have more than one GPU, a dedicated one is chosen
+first; use `--device` to pick another.
 
 ## Stability mode
 `spacepixel --stability MINUTES` runs the game for that long while several threads (4 to 8, depending on your CPU)
@@ -119,8 +127,8 @@ What has been checked so far:
 | Target | Status |
 |---|---|
 | Linux x64 | Built and tested on Intel graphics and on lavapipe |
-| Windows x64, x86, ARM64 | Compiles from Linux with llvm-mingw. **Not yet run on Windows** |
-| Windows with Visual Studio, Linux x86 | Instructions and CI provided, not yet confirmed |
+| Linux x86 | Builds in CI, not run on a GPU |
+| Windows x64, x86, ARM64 | Builds with Visual Studio (CI) and from Linux with llvm-mingw. **Not yet run on Windows** |
 
 If you run it on one of the unconfirmed targets, please open an issue with the result.
 
@@ -271,10 +279,35 @@ cmake -S . -B build-asan -G Ninja -DSPACEPIXEL_SANITIZE=ON -DCMAKE_BUILD_TYPE=De
 of an RGBA8 target is written as zeros. `LP_PERF=no_rast_linear` makes it pass, which points to
 llvmpipe's linear rasterizer. It is left failing on purpose.
 
-## Not covered yet
-`summary.txt` lists every feature and extension your driver reports that no test uses. Vulkan Video, vendor-specific
-extensions and other graphics APIs (DirectX 11 and 12, DXR, OpenCL) are not included yet. `fragment_shading_rate` and
-`conservative_raster` have tests, but have never run, because neither development driver supports them.
+## Tests that have never run
+Neither development driver (Intel HD 530, lavapipe) supports what these need. They compile, but expect that some may need a
+fix on first contact with real hardware. If you have such a GPU, please run `spacepixel --demo --validate` and open an
+issue with the `summary.txt`.
+
+| Needs | Tests |
+|---|---|
+| A separate transfer queue | `async_transfer` |
+| A recent GPU | `fragment_shading_rate`, `shading_rate_image`, `conservative_raster`, `barycentrics`, `bfloat16`, `float8`, `rt_reorder`, `opacity_micromap`, `cooperative_vector` |
+| AMD | `amd_*` except `amd_buffer_marker` |
+| NVIDIA | `nv_*` except `nv_compute_derivatives` and `nv_cooperative_matrix2` |
+| Arm | `arm_core_builtins` |
+
+`async_compute` has only run on Intel with Mesa's debug setting `ANV_QUEUE_OVERRIDE=gc=1,c=1`.
+
+## Coverage
+Compared by name with the Vulkan 1.4.370 registry. "Covered" means used by at least one test, not every variation.
+
+| Area | Covered |
+|---|---|
+| Core 1.0 to 1.4 feature bits | 134 of 150 |
+| Core 1.0 to 1.4 commands | 219 of 234 |
+| KHR and EXT extensions not merged into core | 93 of 166 |
+| Vendor extensions | 22 of 134 |
+| Vulkan Video | 0 of 16 |
+
+`summary.txt` also lists every feature and extension your driver reports that no test uses. Not included: Vulkan Video,
+memory decompression, maintenance 12, most vendor extensions, and other graphics APIs (DirectX 11 and 12, DXR, OpenCL).
+`hdr_metadata` can only check that presenting still works, because the metadata cannot be read back.
 
 ---
 

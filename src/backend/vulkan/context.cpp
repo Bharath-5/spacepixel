@@ -49,7 +49,7 @@ Vk::Vk(const Options& o, void* win, const Tests& tests) {
     std::vector<const char*> ie, layers;
     if (win) { Uint32 n; auto e = SDL_Vulkan_GetInstanceExtensions(&n); ie.assign(e, e + n);
         uint32_t k; vkEnumerateInstanceExtensionProperties(nullptr, &k, nullptr); std::vector<VkExtensionProperties> x(k); vkEnumerateInstanceExtensionProperties(nullptr, &k, x.data());
-        for (auto& i : x) if (!std::strcmp(i.extensionName, "VK_KHR_get_surface_capabilities2")) ie.push_back("VK_KHR_get_surface_capabilities2");
+        for (auto want : {"VK_KHR_get_surface_capabilities2", "VK_KHR_surface_maintenance1", "VK_EXT_surface_maintenance1"}) for (auto& i : x) if (!std::strcmp(i.extensionName, want)) ie.push_back(want);
     }
     if (o.validate) {
         uint32_t n; vkEnumerateInstanceLayerProperties(&n, nullptr); std::vector<VkLayerProperties> l(n); vkEnumerateInstanceLayerProperties(&n, l.data());
@@ -66,13 +66,14 @@ Vk::Vk(const Options& o, void* win, const Tests& tests) {
         d.pfnUserCallback = onMessage; d.pUserData = static_cast<VkHandles*>(this); VK(vkCreateDebugUtilsMessengerEXT(inst, &d, nullptr, &dbg));
     }
     uint32_t n = 0; vkEnumeratePhysicalDevices(inst, &n, nullptr); std::vector<VkPhysicalDevice> pds(n); vkEnumeratePhysicalDevices(inst, &n, pds.data());
-    int pick = -1; std::string names;
+    int pick = -1, best = 0; std::string names;         // without --device, a discrete GPU wins over an integrated one
     for (uint32_t i = 0; i < n; i++) {
         VkPhysicalDeviceProperties p; vkGetPhysicalDeviceProperties(pds[i], &p); names += strf("\n  %u: %s", i, p.deviceName);
         bool cpu = p.deviceType == VK_PHYSICAL_DEVICE_TYPE_CPU, m;
         if (o.device.empty()) m = !cpu; else if (o.device == "lavapipe") m = cpu; else if (o.device == "intel") m = p.vendorID == 0x8086; else if (o.device.find_first_not_of("0123456789") == std::string::npos) m = o.device == std::to_string(i);
         else { auto low = [](std::string x) { for (auto& c : x) c = (char)std::tolower((unsigned char)c); return x; }; m = low(p.deviceName).find(low(o.device)) != std::string::npos; }
-        if (m && pick < 0) pick = (int)i;
+        int rank = o.device.empty() ? (p.deviceType == VK_PHYSICAL_DEVICE_TYPE_DISCRETE_GPU ? 4 : p.deviceType == VK_PHYSICAL_DEVICE_TYPE_INTEGRATED_GPU ? 3 : p.deviceType == VK_PHYSICAL_DEVICE_TYPE_VIRTUAL_GPU ? 2 : 1) : 1;
+        if (m && rank > best) { pick = (int)i; best = rank; }
     }
     if (pick < 0) throw std::runtime_error("no matching Vulkan device" + (o.device.empty() ? std::string() : " for --device " + o.device) + "; available:" + (names.empty() ? " none" : names));
     pd = pds[pick]; vkGetPhysicalDeviceProperties(pd, &props); vkGetPhysicalDeviceMemoryProperties(pd, &mem);
@@ -84,11 +85,15 @@ Vk::Vk(const Options& o, void* win, const Tests& tests) {
     for (uint32_t i = 0; i < n; i++) { VkBool32 pr = VK_TRUE; if (surf) vkGetPhysicalDeviceSurfaceSupportKHR(pd, i, surf, &pr); if ((qs[i].queueFlags & need) == need && pr && qf == ~0u) qf = i; }
     if (qf == ~0u) throw std::runtime_error("no graphics+compute+present queue");
     qprops = qs[qf];
+    for (uint32_t i = 0; i < n; i++) {                   // a compute family without graphics, and a transfer family without either
+        auto f = qs[i].queueFlags; if (f & VK_QUEUE_GRAPHICS_BIT || !qs[i].queueCount) continue;
+        if (f & VK_QUEUE_COMPUTE_BIT) { if (cf == ~0u) cf = i; } else if (f & VK_QUEUE_TRANSFER_BIT && !(f & ~(VkQueueFlags)(VK_QUEUE_TRANSFER_BIT | VK_QUEUE_SPARSE_BINDING_BIT | VK_QUEUE_PROTECTED_BIT)) && tf == ~0u) tf = i;
+    }
 
     createDevice(tests, {});
 }
 Vk::Vk(const Vk& p, const Tests& tests, const std::vector<std::string>& extra) {
-    inst = p.inst; ownsInstance = false; hung = p.hung; opt = p.opt; pd = p.pd; qf = p.qf; props = p.props; mem = p.mem; qprops = p.qprops;
+    inst = p.inst; ownsInstance = false; hung = p.hung; opt = p.opt; pd = p.pd; qf = p.qf; cf = p.cf; tf = p.tf; props = p.props; mem = p.mem; qprops = p.qprops;
     createDevice(tests, extra);
 }
 void Vk::createDevice(const Tests& tests, const std::vector<std::string>& extra) {
@@ -123,9 +128,12 @@ void Vk::createDevice(const Tests& tests, const std::vector<std::string>& extra)
         if (on) { auto* e = (VkBaseOutStructure*)q.get(); e->pNext = (VkBaseOutStructure*)chain; chain = e; blobs.push_back(std::move(q)); }
     }
     float pr[2] = {1, 1}; VkDeviceQueueCreateInfo qi{VK_STRUCTURE_TYPE_DEVICE_QUEUE_CREATE_INFO}; qi.queueFamilyIndex = qf; qi.queueCount = std::min(2u, qprops.queueCount); qi.pQueuePriorities = pr;
-    VkDeviceCreateInfo di{VK_STRUCTURE_TYPE_DEVICE_CREATE_INFO, chain}; di.queueCreateInfoCount = 1; di.pQueueCreateInfos = &qi; di.enabledExtensionCount = (uint32_t)de.size(); di.ppEnabledExtensionNames = de.data();
+    VkDeviceCreateInfo di{VK_STRUCTURE_TYPE_DEVICE_CREATE_INFO, chain}; std::vector<VkDeviceQueueCreateInfo> qis{qi}; for (uint32_t x : {cf, tf}) if (x != ~0u) { qi.queueFamilyIndex = x; qi.queueCount = 1; qis.push_back(qi); }
+    uint32_t mainQueues = qis[0].queueCount; di.queueCreateInfoCount = (uint32_t)qis.size(); di.pQueueCreateInfos = qis.data(); di.enabledExtensionCount = (uint32_t)de.size(); di.ppEnabledExtensionNames = de.data();
     VK(vkCreateDevice(pd, &di, nullptr, &dev));   // no volkLoadDevice: its global pointers would serve only one device
-    vkGetDeviceQueue(dev, qf, 0, &q); vkGetDeviceQueue(dev, qf, qi.queueCount - 1, &q2);
+    vkGetDeviceQueue(dev, qf, 0, &q); vkGetDeviceQueue(dev, qf, mainQueues - 1, &q2);
+    if (cf != ~0u) vkGetDeviceQueue(dev, cf, 0, &qc);
+    if (tf != ~0u) vkGetDeviceQueue(dev, tf, 0, &qt);
 }
 VkHandles::~VkHandles() {
     if (dev && !*hung) vkDestroyDevice(dev, nullptr);      // the messenger is still active, so leaked objects are reported here
@@ -139,10 +147,11 @@ void Vk::wait(VkFence f) const {
 }
 void Vk::idle() const {
     if (*hung) throw DeviceHung("GPU is hung");
-    for (VkQueue x : {q, q2}) {
+    for (VkQueue x : {q, q2 == q ? VK_NULL_HANDLE : q2, qc, qt}) {
+        if (!x) continue;
         VkFenceCreateInfo ci{VK_STRUCTURE_TYPE_FENCE_CREATE_INFO}; VkFence f; VK(vkCreateFence(dev, &ci, nullptr, &f));
         try { VK(submit(x, 0, nullptr, f)); wait(f); } catch (DeviceHung&) { throw; } catch (...) { vkDestroyFence(dev, f, nullptr); throw; }
-        vkDestroyFence(dev, f, nullptr); if (q == q2) break;
+        vkDestroyFence(dev, f, nullptr);
     }
 }
 uint32_t Vk::memType(uint32_t bits, VkMemoryPropertyFlags want, VkMemoryPropertyFlags prefer) const {
@@ -152,6 +161,8 @@ uint32_t Vk::memType(uint32_t bits, VkMemoryPropertyFlags want, VkMemoryProperty
 std::string missingSide(const Vk& vk, const std::string& n) { return vk.allFeats.count(n) ? "" : "driver lacks feature " + n; }
 std::string Vk::missing(const std::string& n) const {
     if (n == "wsi") return surf ? "" : "needs a window (headless run)";
+    if (n == "queue:compute") return qc ? "" : "GPU has no separate compute queue";
+    if (n == "queue:transfer") return qt ? "" : "GPU has no separate transfer queue";
     if (n.rfind("api:", 0) == 0) { int m = std::stoi(n.substr(6)); return VK_API_VERSION_MINOR(props.apiVersion) >= (unsigned)m ? "" : "needs Vulkan 1." + n.substr(6); }
     if (n.rfind("VK_", 0) == 0) return exts.count(n) ? "" : "driver lacks extension " + n;
     static const std::set<std::string> known = [] { std::set<std::string> s; for (auto& f : kFeatureStructs) for (auto& b : f.bits) s.insert(b.first); return s; }();
@@ -161,7 +172,7 @@ std::string Vk::missing(const std::string& n) const {
 }
 Coverage buildCoverage(const Vk& vk, const Tests& t) {
     Coverage c; std::set<std::string> have;
-    for (auto& d : t) for (auto* v : {&d.need, &d.covers, &d.side}) for (auto& s : *v) if (s != "wsi" && s.rfind("api:", 0)) have.insert(s);
+    for (auto& d : t) for (auto* v : {&d.need, &d.covers, &d.side}) for (auto& s : *v) if (s != "wsi" && s.rfind("api:", 0) && s.rfind("queue:", 0)) have.insert(s);
     for (auto& [x, d] : kDeps) if (have.count(x) || std::any_of(have.begin(), have.end(), [&, y = x](auto& h) { return extsOf(h).count(y) > 0; })) have.insert(d);
     c.covered.assign(have.begin(), have.end());
     std::set<std::string> coveredExt;

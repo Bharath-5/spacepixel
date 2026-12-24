@@ -75,9 +75,9 @@ struct SyncJob : Job {
     }
 };
 template <class J> std::unique_ptr<Job> make(Env& e, const Load& l) { return std::make_unique<J>(e, l); }
-const struct Kind { const char *id, *name; std::unique_ptr<Job> (*create)(Env&, const Load&); } kKinds[] = {
-    {"compute", "Long computation, checked against the CPU", make<ComputeJob>},
-    {"memory", "16 MB of video memory filled, moved, read back", make<MemoryJob>},
+const struct Kind { const char *id, *name; std::unique_ptr<Job> (*create)(Env&, const Load&); bool computeOnly = false; } kKinds[] = {
+    {"compute", "Long computation, checked against the CPU", make<ComputeJob>, true},
+    {"memory", "16 MB of video memory filled, moved, read back", make<MemoryJob>, true},
     {"render", "Crowded 3D scene, must repeat exactly", make<RenderJob>},
     {"churn", "Pipelines, images, buffers created and destroyed", make<ChurnJob>},
     {"sync", "Chained submissions across queues", make<SyncJob>},
@@ -102,9 +102,10 @@ void Stress::stop() { stop_ = true; for (auto& t : threads_) if (t.joinable()) t
 void Stress::worker(unsigned w) {
     auto die = [&](const std::exception& x, bool hung) { std::lock_guard g(m_); if (fatal_.empty()) { fatal_ = x.what(); hung_ = hung; } stop_ = true; };
     try {
-        Env e(vk_, w & 1 ? vk_.q2 : vk_.q); std::vector<std::unique_ptr<Job>> jobs; for (auto& k : kKinds) jobs.push_back(k.create(e, load_));
+        Env e(vk_, w & 1 ? vk_.q2 : vk_.q); std::unique_ptr<Env> ec; if (w & 1 && vk_.qc) ec = std::make_unique<Env>(vk_, vk_.qc, vk_.cf);
+        std::vector<std::unique_ptr<Job>> jobs; for (auto& k : kKinds) jobs.push_back(k.create(ec && k.computeOnly ? *ec : e, load_));   // half the threads use the separate compute queue, if there is one
         for (uint32_t n = w; !stop_; n++) {              // each thread starts at a different job, so all kinds overlap
-            size_t k = n % jobs.size(); auto& c = counts_[k]; e.inject = vk_.opt.injectFail == "all" || vk_.opt.injectFail == kKinds[k].id;
+            size_t k = n % jobs.size(); auto& c = counts_[k]; e.inject = vk_.opt.injectFail == "all" || vk_.opt.injectFail == kKinds[k].id; if (ec) ec->inject = e.inject;
             try { jobs[k]->run(n); c.runs++; }
             catch (DeviceLost&) { throw; }
             catch (std::exception& x) { std::lock_guard g(m_); if (!c.failures++) c.error = x.what(); }
