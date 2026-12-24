@@ -1,0 +1,65 @@
+cmake_minimum_required(VERSION 3.25)
+project(spacepixel CXX)
+include(CTest)
+option(SPACEPIXEL_SANITIZE "Build with AddressSanitizer (memory errors, leaks) and UBSan" OFF)
+if(SPACEPIXEL_SANITIZE)
+  add_compile_options(-g -fsanitize=address,undefined -fno-omit-frame-pointer)
+  add_link_options(-fsanitize=address,undefined)
+endif()
+set(CMAKE_CXX_STANDARD 20)
+set(CMAKE_CXX_STANDARD_REQUIRED ON)
+if(NOT CMAKE_BUILD_TYPE)
+  set(CMAKE_BUILD_TYPE Release CACHE STRING "" FORCE)
+endif()
+find_package(SDL3 REQUIRED)
+find_package(Vulkan REQUIRED)
+find_package(volk REQUIRED)
+find_package(Python3 REQUIRED COMPONENTS Interpreter)
+find_program(GLSLC glslc REQUIRED)
+find_program(SPIRV_AS spirv-as REQUIRED)
+find_program(SPIRV_VAL spirv-val REQUIRED)
+find_file(VK_XML vk.xml PATHS /usr/share/vulkan/registry $ENV{VULKAN_SDK}/share/vulkan/registry REQUIRED)
+
+set(GEN ${CMAKE_BINARY_DIR}/gen)
+file(MAKE_DIRECTORY ${GEN})
+file(GLOB SHADERS CONFIGURE_DEPENDS ${CMAKE_SOURCE_DIR}/shaders/*.glsl)
+add_custom_command(OUTPUT ${GEN}/shaders_gen.cpp
+  COMMAND Python3::Interpreter ${CMAKE_SOURCE_DIR}/tools/build_shaders.py ${GLSLC} ${GEN} ${SHADERS}
+  DEPENDS ${SHADERS} ${CMAKE_SOURCE_DIR}/tools/build_shaders.py VERBATIM)
+add_custom_command(OUTPUT ${GEN}/features_gen.inc
+  COMMAND Python3::Interpreter ${CMAKE_SOURCE_DIR}/tools/gen_features.py ${VK_XML} ${GEN}/features_gen.inc
+  DEPENDS ${VK_XML} ${CMAKE_SOURCE_DIR}/tools/gen_features.py VERBATIM)
+
+# API-neutral code: deliberately has no Vulkan include path or library.
+add_library(core STATIC src/game/game.cpp src/harness/harness.cpp src/harness/runner.cpp)
+target_include_directories(core PUBLIC src)
+target_compile_options(core PRIVATE -Wall -Wextra)
+
+file(GLOB VKSRC CONFIGURE_DEPENDS src/backend/vulkan/*.cpp src/backend/vulkan/tests/*.cpp)
+add_executable(spacepixel src/main.cpp ${VKSRC} ${GEN}/shaders_gen.cpp ${GEN}/features_gen.inc)
+target_include_directories(spacepixel PRIVATE src ${GEN})
+target_compile_options(spacepixel PRIVATE -Wall -Wextra -Wno-missing-field-initializers)
+target_link_libraries(spacepixel PRIVATE core SDL3::SDL3 volk::volk ${CMAKE_DL_LIBS})
+target_precompile_headers(spacepixel PRIVATE src/backend/vulkan/vk.h)
+set_source_files_properties(${GEN}/shaders_gen.cpp src/main.cpp PROPERTIES SKIP_PRECOMPILE_HEADERS ON)
+# Backend code is CPU-side setup and recording; one -O1 for all of it keeps rebuilds quick and the PCH valid.
+target_compile_options(spacepixel PRIVATE -O1 -Wno-misleading-indentation)
+
+if(BUILD_TESTING)
+  add_executable(runner_test tests/runner_test.cpp)
+  target_link_libraries(runner_test PRIVATE core)
+  add_test(NAME runner COMMAND runner_test)
+  # Every feature on the software driver, one CTest entry per sector. solid_rect is a known lavapipe bug.
+  file(STRINGS src/game/sectors.h SECTOR_ROWS REGEX "SectorInfo{\"")
+  string(REGEX MATCHALL "SectorInfo{\"" SECTOR_ROWS "${SECTOR_ROWS}")
+  list(LENGTH SECTOR_ROWS SECTORS)
+  # With the validation layers installed, any API misuse or leaked GPU object also fails the test.
+  find_file(VK_LAYER VkLayer_khronos_validation.json PATHS /usr/share/vulkan/explicit_layer.d /etc/vulkan/explicit_layer.d $ENV{VULKAN_SDK}/share/vulkan/explicit_layer.d)
+  if(VK_LAYER)
+    set(VALIDATE --validate)
+  endif()
+  foreach(S RANGE 1 ${SECTORS})
+    add_test(NAME lavapipe_sector${S} COMMAND spacepixel --device lavapipe --headless --tests-only --window-ticks 2 --sector ${S} --allow-fail solid_rect --out ${CMAKE_BINARY_DIR}/test-results ${VALIDATE})
+    set_tests_properties(lavapipe_sector${S} PROPERTIES FAIL_REGULAR_EXPRESSION "VALIDATION: ;Sanitizer")
+  endforeach()
+endif()

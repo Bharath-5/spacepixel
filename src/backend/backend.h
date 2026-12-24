@@ -1,0 +1,57 @@
+// API-neutral contract between the game/harness and a graphics backend.
+#pragma once
+#include "game/drawlist.h"
+#include <functional>
+#include <map>
+#include <memory>
+#include <stdexcept>
+#include <string>
+#include <vector>
+
+struct Options {
+    bool demo = false, headless = false, validate = false, list = false, nogame = false, vsync = false;
+    int sector = 0, ticks = 120;
+    double gpuTimeout = 20, stallLimit = 0;      // stallLimit: seconds without progress before the watchdog ends the run; 0 = automatic
+    uint64_t seed = 1;
+    std::string api = "vulkan", device, test, injectFail, injectLost, injectHang, allowFail, shots, out = "results";
+};
+struct TestInfo { std::string id, name; int sector = 0; };
+struct Coverage { std::vector<std::string> covered, uncoveredFeatures, uncoveredExts, promotedExts; };
+
+// The device is unusable; the caller must destroy the backend and create a new one.
+struct DeviceLost : std::runtime_error { using runtime_error::runtime_error; };
+// The GPU never finished. The backend abandons its objects, since waiting for them could block forever.
+struct DeviceHung : DeviceLost { using DeviceLost::DeviceLost; };
+// Thrown by beginTest when support is only discovered during setup; reported as SKIPPED.
+struct SkipTest : std::runtime_error { using runtime_error::runtime_error; };
+
+struct Backend {
+    virtual ~Backend() = default;
+    virtual std::string deviceName() const = 0;
+    virtual std::string deviceTag() const = 0;   // short, filesystem-safe
+    virtual std::string apiName() const = 0;
+    virtual bool uncapped() const = 0;           // presentation not limited by vsync
+    virtual const std::vector<TestInfo>& tests() const = 0;
+    virtual std::string skipReason(int i) = 0;   // empty when the test can run
+    virtual void beginTest(int i) = 0;           // setup and first verification; throws on failure
+    virtual void endTest() = 0;                  // final verification and teardown; throws on failure
+    virtual void abortTest() = 0;                // teardown without verification
+    virtual double render(const DrawList&) = 0;  // returns GPU ms of a recent frame, or <0
+    virtual void resized() = 0;
+    virtual void screenshot(const std::string& path) = 0;
+    virtual Coverage coverage() = 0;
+};
+
+// Factory: maps an API name (--api) to a constructor. New APIs register here and nothing else changes.
+class BackendRegistry {
+public:
+    using Create = std::function<std::unique_ptr<Backend>(const Options&, void* window)>;
+    void add(const std::string& name, Create c) { makers_[name] = std::move(c); }
+    std::unique_ptr<Backend> create(const Options& o, void* window) const {
+        auto i = makers_.find(o.api);
+        if (i == makers_.end()) { std::string s; for (auto& m : makers_) s += " " + m.first; throw std::runtime_error("unknown --api " + o.api + "; available:" + s); }
+        return i->second(o, window);
+    }
+private:
+    std::map<std::string, Create> makers_;
+};
