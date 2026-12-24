@@ -1,5 +1,5 @@
 cmake_minimum_required(VERSION 3.25)
-project(spacepixel CXX)
+project(spacepixel C CXX)
 include(CTest)
 option(SPACEPIXEL_SANITIZE "Build with AddressSanitizer (memory errors, leaks) and UBSan" OFF)
 if(SPACEPIXEL_SANITIZE)
@@ -11,39 +11,44 @@ set(CMAKE_CXX_STANDARD_REQUIRED ON)
 if(NOT CMAKE_BUILD_TYPE)
   set(CMAKE_BUILD_TYPE Release CACHE STRING "" FORCE)
 endif()
-find_package(SDL3 REQUIRED)
-find_package(Vulkan REQUIRED)
-find_package(volk REQUIRED)
+include(cmake/Dependencies.cmake)
 find_package(Python3 REQUIRED COMPONENTS Interpreter)
-find_program(GLSLC glslc REQUIRED)
-find_program(SPIRV_AS spirv-as REQUIRED)
-find_program(SPIRV_VAL spirv-val REQUIRED)
-find_file(VK_XML vk.xml PATHS /usr/share/vulkan/registry $ENV{VULKAN_SDK}/share/vulkan/registry REQUIRED)
+# Shader tools run on the build machine, also when cross-compiling.
+find_program(GLSLC glslc HINTS $ENV{VULKAN_SDK}/bin $ENV{VULKAN_SDK}/Bin REQUIRED)
+find_program(SPIRV_AS spirv-as HINTS $ENV{VULKAN_SDK}/bin $ENV{VULKAN_SDK}/Bin REQUIRED)
+find_program(SPIRV_VAL spirv-val HINTS $ENV{VULKAN_SDK}/bin $ENV{VULKAN_SDK}/Bin REQUIRED)
+if(MSVC)
+  add_compile_options(/utf-8 /bigobj /W3 /wd4244 /wd4267 /wd4305 /wd4838)   # float and size narrowing in literals
+  add_compile_definitions(_CRT_SECURE_NO_WARNINGS NOMINMAX)
+else()
+  add_compile_options(-Wall -Wextra -Wno-missing-field-initializers)
+endif()
 
 set(GEN ${CMAKE_BINARY_DIR}/gen)
 file(MAKE_DIRECTORY ${GEN})
 file(GLOB SHADERS CONFIGURE_DEPENDS ${CMAKE_SOURCE_DIR}/shaders/*.glsl)
 add_custom_command(OUTPUT ${GEN}/shaders_gen.cpp
-  COMMAND Python3::Interpreter ${CMAKE_SOURCE_DIR}/tools/build_shaders.py ${GLSLC} ${GEN} ${SHADERS}
+  COMMAND Python3::Interpreter ${CMAKE_SOURCE_DIR}/tools/build_shaders.py ${GLSLC} ${SPIRV_AS} ${SPIRV_VAL} ${GEN} ${SHADERS}
   DEPENDS ${SHADERS} ${CMAKE_SOURCE_DIR}/tools/build_shaders.py VERBATIM)
 add_custom_command(OUTPUT ${GEN}/features_gen.inc
   COMMAND Python3::Interpreter ${CMAKE_SOURCE_DIR}/tools/gen_features.py ${VK_XML} ${GEN}/features_gen.inc
   DEPENDS ${VK_XML} ${CMAKE_SOURCE_DIR}/tools/gen_features.py VERBATIM)
 
 # API-neutral code: deliberately has no Vulkan include path or library.
-add_library(core STATIC src/game/game.cpp src/harness/harness.cpp src/harness/runner.cpp)
+add_library(core STATIC src/game/game.cpp src/harness/harness.cpp src/harness/runner.cpp src/harness/stability.cpp src/platform.cpp)
 target_include_directories(core PUBLIC src)
-target_compile_options(core PRIVATE -Wall -Wextra)
+target_link_libraries(core PUBLIC glm::glm Threads::Threads)
 
 file(GLOB VKSRC CONFIGURE_DEPENDS src/backend/vulkan/*.cpp src/backend/vulkan/tests/*.cpp)
 add_executable(spacepixel src/main.cpp ${VKSRC} ${GEN}/shaders_gen.cpp ${GEN}/features_gen.inc)
 target_include_directories(spacepixel PRIVATE src ${GEN})
-target_compile_options(spacepixel PRIVATE -Wall -Wextra -Wno-missing-field-initializers)
 target_link_libraries(spacepixel PRIVATE core SDL3::SDL3 volk::volk ${CMAKE_DL_LIBS})
 target_precompile_headers(spacepixel PRIVATE src/backend/vulkan/vk.h)
 set_source_files_properties(${GEN}/shaders_gen.cpp src/main.cpp PROPERTIES SKIP_PRECOMPILE_HEADERS ON)
 # Backend code is CPU-side setup and recording; one -O1 for all of it keeps rebuilds quick and the PCH valid.
-target_compile_options(spacepixel PRIVATE -O1 -Wno-misleading-indentation)
+if(NOT MSVC)
+  target_compile_options(spacepixel PRIVATE -O1 -Wno-misleading-indentation)
+endif()
 
 if(BUILD_TESTING)
   add_executable(runner_test tests/runner_test.cpp)
@@ -62,4 +67,6 @@ if(BUILD_TESTING)
     add_test(NAME lavapipe_sector${S} COMMAND spacepixel --device lavapipe --headless --tests-only --window-ticks 2 --sector ${S} --allow-fail solid_rect --out ${CMAKE_BINARY_DIR}/test-results ${VALIDATE})
     set_tests_properties(lavapipe_sector${S} PROPERTIES FAIL_REGULAR_EXPRESSION "VALIDATION: ;Sanitizer")
   endforeach()
+  add_test(NAME lavapipe_stability COMMAND spacepixel --device lavapipe --headless --stability 0.15 --out ${CMAKE_BINARY_DIR}/test-results ${VALIDATE})
+  set_tests_properties(lavapipe_stability PROPERTIES FAIL_REGULAR_EXPRESSION "VALIDATION: ;Sanitizer")
 endif()

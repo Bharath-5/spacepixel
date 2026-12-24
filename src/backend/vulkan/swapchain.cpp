@@ -58,19 +58,19 @@ void Swapchain::blit(VkCommandBuffer c, uint32_t idx) {
     Env::trans(c, s, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, VK_IMAGE_LAYOUT_PRESENT_SRC_KHR);
 }
 void Swapchain::present(uint32_t idx) {
-    VkPresentInfoKHR p{VK_STRUCTURE_TYPE_PRESENT_INFO_KHR, nullptr, 1, &done_[idx], 1, &sc_, &idx, nullptr}; VkResult r = vkQueuePresentKHR(vk_.q, &p);
+    VkPresentInfoKHR p{VK_STRUCTURE_TYPE_PRESENT_INFO_KHR, nullptr, 1, &done_[idx], 1, &sc_, &idx, nullptr}; VkResult r; { auto l = vk_.lock(vk_.q); r = vkQueuePresentKHR(vk_.q, &p); }
     if (r == VK_ERROR_OUT_OF_DATE_KHR || r == VK_SUBOPTIMAL_KHR) stale_ = true; else VK(r);
 }
 void Swapchain::abandon(VkSemaphore s) {
     stale_ = true; VkPipelineStageFlags w = VK_PIPELINE_STAGE_ALL_COMMANDS_BIT; VkSubmitInfo i{VK_STRUCTURE_TYPE_SUBMIT_INFO, nullptr, 1, &s, &w};
-    vkQueueSubmit(vk_.q, 1, &i, VK_NULL_HANDLE);         // consume the pending signal so the semaphore can be reused
+    vk_.submit(vk_.q, i);         // consume the pending signal so the semaphore can be reused
 }
 VkResult Swapchain::presentOne(const void* next) {
     VkSemaphoreCreateInfo si{VK_STRUCTURE_TYPE_SEMAPHORE_CREATE_INFO}; VkSemaphore a; VK(vkCreateSemaphore(vk_.dev, &si, nullptr, &a));
     uint32_t idx = 0; VkResult r = vkAcquireNextImageKHR(vk_.dev, sc_, 2000000000ull, a, VK_NULL_HANDLE, &idx);
     if (shown(r)) {
         VkCommandBuffer c = base_.cmd(); VkCommandBufferBeginInfo b{VK_STRUCTURE_TYPE_COMMAND_BUFFER_BEGIN_INFO}; VK(vkBeginCommandBuffer(c, &b)); blit(c, idx); VK(vkEndCommandBuffer(c));
-        VkPipelineStageFlags w = VK_PIPELINE_STAGE_ALL_COMMANDS_BIT; VkSubmitInfo s{VK_STRUCTURE_TYPE_SUBMIT_INFO, nullptr, 1, &a, &w, 1, &c, 1, &done_[idx]}; VK(vkQueueSubmit(vk_.q, 1, &s, VK_NULL_HANDLE));
+        VkPipelineStageFlags w = VK_PIPELINE_STAGE_ALL_COMMANDS_BIT; VkSubmitInfo s{VK_STRUCTURE_TYPE_SUBMIT_INFO, nullptr, 1, &a, &w, 1, &c, 1, &done_[idx]}; VK(vk_.submit(vk_.q, s));
         VkPresentInfoKHR p{VK_STRUCTURE_TYPE_PRESENT_INFO_KHR, next, 1, &done_[idx], 1, &sc_, &idx, nullptr}; r = vkQueuePresentKHR(vk_.q, &p);
         vk_.idle(); base_.free(c);
     }

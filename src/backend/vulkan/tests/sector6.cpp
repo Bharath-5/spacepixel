@@ -1,8 +1,13 @@
 // Mothership: ray tracing, mesh shaders and other KHR/EXT extensions, plus presentation.
 #include "common.h"
 #include <cstdlib>
-#include <ctime>
 #include <memory>
+
+#ifdef _WIN32
+static constexpr VkTimeDomainKHR kCpuDomain = VK_TIME_DOMAIN_QUERY_PERFORMANCE_COUNTER_KHR;
+#else
+static constexpr VkTimeDomainKHR kCpuDomain = VK_TIME_DOMAIN_CLOCK_MONOTONIC_KHR;
+#endif
 
 struct V { float x, y; uint32_t c; };
 static VkDeviceAddress up(VkDeviceAddress a, VkDeviceSize n) { return (a + n - 1) / n * n; }
@@ -125,7 +130,7 @@ T.push_back({6, "stencil_export", "SHADER STENCIL EXPORT", {"VK_EXT_shader_stenc
     e.frame = [=, &e](VkCommandBuffer c, float) { e.begin(c, i, {0, 0, 0, 1}, &d); e.bind(c, a); drawQuad(e, c, l, quad(-1, -1, 1, 1, WHITE)); e.bind(c, b); drawQuad(e, c, l, quad(-1, -1, 1, 1, {0, 1, 1, 1})); e.end(c); }; e.check = [=, &e] { auto q = e.px(i); e.near(q[at(40, 32)], {0, 255, 255, 255}, "exported value 2"); e.near(q[at(24, 32)], iBLACK, "exported value 1"); e.near(q[at(56, 32)], iBLACK, "exported value 3"); };
 }});
 T.push_back({6, "external_memory_host", "HOST POINTER IMPORT", {"VK_EXT_external_memory_host"}, {}, [](Env& e) {
-    auto al = e.vk.propsOf<VkPhysicalDeviceExternalMemoryHostPropertiesEXT>(VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_EXTERNAL_MEMORY_HOST_PROPERTIES_EXT).minImportedHostPointerAlignment; VkDeviceSize n = up(16384, al); void* p = std::aligned_alloc(al, n); e.defer([p] { std::free(p); }); std::memcpy(p, pattern().data(), 16384); auto H = VK_EXTERNAL_MEMORY_HANDLE_TYPE_HOST_ALLOCATION_BIT_EXT; VkMemoryHostPointerPropertiesEXT mp{VK_STRUCTURE_TYPE_MEMORY_HOST_POINTER_PROPERTIES_EXT}; VK(vkGetMemoryHostPointerPropertiesEXT(e.dev, H, p, &mp));
+    auto al = e.vk.propsOf<VkPhysicalDeviceExternalMemoryHostPropertiesEXT>(VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_EXTERNAL_MEMORY_HOST_PROPERTIES_EXT).minImportedHostPointerAlignment; VkDeviceSize n = up(16384, al); void* p = alignedAlloc(al, n); e.defer([p] { alignedFree(p); }); std::memcpy(p, pattern().data(), 16384); auto H = VK_EXTERNAL_MEMORY_HANDLE_TYPE_HOST_ALLOCATION_BIT_EXT; VkMemoryHostPointerPropertiesEXT mp{VK_STRUCTURE_TYPE_MEMORY_HOST_POINTER_PROPERTIES_EXT}; VK(vkGetMemoryHostPointerPropertiesEXT(e.dev, H, p, &mp));
     VkExternalMemoryBufferCreateInfo xi{VK_STRUCTURE_TYPE_EXTERNAL_MEMORY_BUFFER_CREATE_INFO, nullptr, H}; VkBufferCreateInfo ci{VK_STRUCTURE_TYPE_BUFFER_CREATE_INFO, &xi, 0, n, VK_BUFFER_USAGE_TRANSFER_SRC_BIT}; VkBuffer b; VK(vkCreateBuffer(e.dev, &ci, nullptr, &b)); e.defer([d = e.dev, b] { vkDestroyBuffer(d, b, nullptr); }); VkMemoryRequirements r; vkGetBufferMemoryRequirements(e.dev, b, &r); VkImportMemoryHostPointerInfoEXT im{VK_STRUCTURE_TYPE_IMPORT_MEMORY_HOST_POINTER_INFO_EXT, nullptr, H, p}; VkMemoryAllocateInfo ai{VK_STRUCTURE_TYPE_MEMORY_ALLOCATE_INFO, &im, n, e.vk.memType(r.memoryTypeBits & mp.memoryTypeBits, 0, VK_MEMORY_PROPERTY_HOST_COHERENT_BIT)}; VkDeviceMemory m; VK(vkAllocateMemory(e.dev, &ai, nullptr, &m)); e.defer([d = e.dev, m] { vkFreeMemory(d, m, nullptr); }); VK(vkBindBufferMemory(e.dev, b, m, 0));
     auto out = e.out(); e.frame = [=](VkCommandBuffer c, float) { VkBufferCopy k{0, 0, 16384}; vkCmdCopyBuffer(c, b, out.b, 1, &k); }; e.check = [=, &e] { e.grid(out, pat, "GPU read of malloc memory"); };
 }});
@@ -133,8 +138,8 @@ T.push_back({6, "memory_budget", "MEMORY BUDGET", {"VK_EXT_memory_budget"}, {}, 
     e.check = [&e] { VkPhysicalDeviceMemoryBudgetPropertiesEXT b{VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_MEMORY_BUDGET_PROPERTIES_EXT}; VkPhysicalDeviceMemoryProperties2 m{VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_MEMORY_PROPERTIES_2, &b}; vkGetPhysicalDeviceMemoryProperties2(e.vk.pd, &m); bool ok = true; for (uint32_t k = 0; k < m.memoryProperties.memoryHeapCount; k++) ok &= b.heapBudget[k] > 0 && b.heapBudget[k] <= m.memoryProperties.memoryHeaps[k].size; e.expect(e.obs(ok), "heap budget is zero or larger than the heap"); };
 }});
 T.push_back({6, "calibrated_timestamps", "CALIBRATED TIMESTAMPS", {"VK_EXT_calibrated_timestamps"}, {}, [](Env& e) {
-    uint32_t n; VK(vkGetPhysicalDeviceCalibrateableTimeDomainsEXT(e.vk.pd, &n, nullptr)); std::vector<VkTimeDomainKHR> d(n); VK(vkGetPhysicalDeviceCalibrateableTimeDomainsEXT(e.vk.pd, &n, d.data())); if (!std::count(d.begin(), d.end(), VK_TIME_DOMAIN_CLOCK_MONOTONIC_KHR) || !std::count(d.begin(), d.end(), VK_TIME_DOMAIN_DEVICE_KHR)) throw SkipTest("monotonic or device time domain missing");
-    e.check = [&e] { timespec a, b; clock_gettime(CLOCK_MONOTONIC, &a); VkCalibratedTimestampInfoKHR i[2] = {{VK_STRUCTURE_TYPE_CALIBRATED_TIMESTAMP_INFO_KHR, nullptr, VK_TIME_DOMAIN_DEVICE_KHR}, {VK_STRUCTURE_TYPE_CALIBRATED_TIMESTAMP_INFO_KHR, nullptr, VK_TIME_DOMAIN_CLOCK_MONOTONIC_KHR}}; uint64_t t[2], dev; VK(vkGetCalibratedTimestampsEXT(e.dev, 2, i, t, &dev)); clock_gettime(CLOCK_MONOTONIC, &b); auto ns = [](timespec x) { return x.tv_sec * 1000000000ull + x.tv_nsec; }; e.expect(e.obs(t[0] != 0 && t[1] >= ns(a) && t[1] <= ns(b)), "CPU timestamp outside the call interval"); };
+    uint32_t n; VK(vkGetPhysicalDeviceCalibrateableTimeDomainsEXT(e.vk.pd, &n, nullptr)); std::vector<VkTimeDomainKHR> d(n); VK(vkGetPhysicalDeviceCalibrateableTimeDomainsEXT(e.vk.pd, &n, d.data())); if (!std::count(d.begin(), d.end(), kCpuDomain) || !std::count(d.begin(), d.end(), VK_TIME_DOMAIN_DEVICE_KHR)) throw SkipTest("CPU or device time domain missing");
+    e.check = [&e] { uint64_t a = cpuClock(); VkCalibratedTimestampInfoKHR i[2] = {{VK_STRUCTURE_TYPE_CALIBRATED_TIMESTAMP_INFO_KHR, nullptr, VK_TIME_DOMAIN_DEVICE_KHR}, {VK_STRUCTURE_TYPE_CALIBRATED_TIMESTAMP_INFO_KHR, nullptr, kCpuDomain}}; uint64_t t[2], dev; VK(vkGetCalibratedTimestampsEXT(e.dev, 2, i, t, &dev)); uint64_t b = cpuClock(); e.expect(e.obs(t[0] != 0 && t[1] >= a && t[1] <= b), "CPU timestamp outside the call interval"); };
 }});
 T.push_back({6, "shader_clock", "SHADER CLOCK", {"shaderSubgroupClock"}, {}, [](Env& e) { auto out = e.out(); auto a = e.cs("clock.comp", {sb(0, out)}); e.frame = [=, &e](VkCommandBuffer c, float) { e.go(c, a, 64); }; e.check = [=, &e] { e.grid(out, [](uint32_t) { return 0xff30c060u; }, "monotonic clock"); }; }});
 T.push_back({6, "pipeline_executables", "PIPELINE EXECUTABLE PROPERTIES", {"pipelineExecutableInfo"}, {}, [](Env& e) {

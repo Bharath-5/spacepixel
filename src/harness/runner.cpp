@@ -67,6 +67,7 @@ void Runner::loop() {
         if (ev.resized) be_->resized();
         double now = host_.now(), dt = now - last_; last_ = now;
         hudTime_ += dt; hudFrames_++;
+        bool recording = !opt_.record.empty(); if (recording) dt = 3 * kTick;   // 20 frames per second of game time, however long saving takes
         if (hudTime_ > .25) { hud_.fps = hudFrames_ / hudTime_; hudTime_ = 0; hudFrames_ = 0; }
         // All progress is counted in ticks, so a seed gives the same run at any frame rate.
         for (acc += std::min(dt, kMaxCatchUp * kTick); acc >= kTick && !done_; acc -= kTick) {
@@ -77,6 +78,7 @@ void Runner::loop() {
         }
         game_.draw(dl_, hud_);
         renderFrame(dt);
+        if (recording) { char n[16]; std::snprintf(n, sizeof n, "/%05d.ppm", recorded_++); be_->screenshot(opt_.record + n); }
     }
 }
 void Runner::tick() {

@@ -1,4 +1,5 @@
 // Instance/device creation: enables every feature bit of the extensions we test.
+#include <cctype>
 #include "backend/vulkan/vk.h"
 #include <SDL3/SDL_vulkan.h>
 #include <algorithm>
@@ -38,7 +39,7 @@ static const std::set<std::string>& extsOf(const std::string& n) {
 static void addExts(std::set<std::string>& s, const std::string& need) { for (auto& e : extsOf(need)) { s.insert(e); for (auto& [x, d] : kDeps) if (e == x) s.insert(d); } }
 
 static VKAPI_ATTR VkBool32 VKAPI_CALL onMessage(VkDebugUtilsMessageSeverityFlagBitsEXT, VkDebugUtilsMessageTypeFlagsEXT, const VkDebugUtilsMessengerCallbackDataEXT* d, void* u) {
-    auto& v = *(VkHandles*)u; if (!v.valErrors++) v.valFirst = d->pMessage;
+    auto& v = *(VkHandles*)u; { std::lock_guard l(v.valLock); if (!v.valErrors++) v.valFirst = d->pMessage; }
     std::fprintf(stderr, "VALIDATION: %s\n", d->pMessage); return VK_FALSE;
 }
 Vk::Vk(const Options& o, void* win, const Tests& tests) {
@@ -69,7 +70,8 @@ Vk::Vk(const Options& o, void* win, const Tests& tests) {
     for (uint32_t i = 0; i < n; i++) {
         VkPhysicalDeviceProperties p; vkGetPhysicalDeviceProperties(pds[i], &p); names += strf("\n  %u: %s", i, p.deviceName);
         bool cpu = p.deviceType == VK_PHYSICAL_DEVICE_TYPE_CPU, m;
-        if (o.device.empty()) m = !cpu; else if (o.device == "lavapipe") m = cpu; else if (o.device == "intel") m = p.vendorID == 0x8086; else m = o.device == std::to_string(i);
+        if (o.device.empty()) m = !cpu; else if (o.device == "lavapipe") m = cpu; else if (o.device == "intel") m = p.vendorID == 0x8086; else if (o.device.find_first_not_of("0123456789") == std::string::npos) m = o.device == std::to_string(i);
+        else { auto low = [](std::string x) { for (auto& c : x) c = (char)std::tolower((unsigned char)c); return x; }; m = low(p.deviceName).find(low(o.device)) != std::string::npos; }
         if (m && pick < 0) pick = (int)i;
     }
     if (pick < 0) throw std::runtime_error("no matching Vulkan device" + (o.device.empty() ? std::string() : " for --device " + o.device) + "; available:" + (names.empty() ? " none" : names));
@@ -139,7 +141,7 @@ void Vk::idle() const {
     if (*hung) throw DeviceHung("GPU is hung");
     for (VkQueue x : {q, q2}) {
         VkFenceCreateInfo ci{VK_STRUCTURE_TYPE_FENCE_CREATE_INFO}; VkFence f; VK(vkCreateFence(dev, &ci, nullptr, &f));
-        try { VK(vkQueueSubmit(x, 0, nullptr, f)); wait(f); } catch (DeviceHung&) { throw; } catch (...) { vkDestroyFence(dev, f, nullptr); throw; }
+        try { VK(submit(x, 0, nullptr, f)); wait(f); } catch (DeviceHung&) { throw; } catch (...) { vkDestroyFence(dev, f, nullptr); throw; }
         vkDestroyFence(dev, f, nullptr); if (q == q2) break;
     }
 }

@@ -7,7 +7,7 @@
 struct Input { float mx = 0, my = 0; bool fire = false; };
 struct Hud {
     std::vector<uint8_t> cells;            // per test: 0 pending, 1 pass, 2 fail, 3 skip, 4 active
-    std::string feature, status, device;
+    std::string feature, status, device, progress;   // progress: replaces the covered/left line
     double fps = 0; bool demo = false;
 };
 class Game {

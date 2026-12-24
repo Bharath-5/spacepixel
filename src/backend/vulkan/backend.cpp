@@ -1,4 +1,5 @@
 // Base renderer (background, 3D cubes, 2D sprites), swapchain, and test lifecycle.
+#include "backend/vulkan/stress.h"
 #include "backend/vulkan/swapchain.h"
 #include <algorithm>
 #include <memory>
@@ -11,8 +12,8 @@ struct Uniform { glm::mat4 vp; glm::vec4 tint; };
 Tests collectTests() { auto s = Suite::all(); std::sort(s.begin(), s.end(), [](auto& a, auto& b) { return a.sector < b.sector; }); Tests t; for (auto& x : s) x.fill(t); return t; }
 
 class VulkanBackend final : public Backend {
-    // Destroyed bottom-up: swapchain, test, renderer, device.
-    Tests defs; Vk vk; std::unique_ptr<Env> base, env; std::unique_ptr<Swapchain> swap; std::vector<TestInfo> infos; int cur = -1;
+    // Destroyed bottom-up: stress threads, swapchain, test, renderer, device.
+    Tests defs; Vk vk; std::unique_ptr<Env> base, env; std::unique_ptr<Swapchain> swap; std::unique_ptr<Stress> load; std::vector<TestInfo> infos; int cur = -1;
     Img scene, depth, effect; VkSampler smp{};
     struct Frame { VkCommandBuffer c{}; VkFence f{}; VkSemaphore acq{}; Buf spr, cube, uni; Set set; bool pending = false; } fr[kFrames];
     VkQueryPool qp{}; uint32_t fi = 0;
@@ -56,14 +57,14 @@ public:
         auto dp = vk.propsOf<VkPhysicalDeviceDriverProperties>(VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_DRIVER_PROPERTIES);
         name = strf("%s [%s %s]", vk.props.deviceName, dp.driverName, dp.driverInfo);
     }
-    ~VulkanBackend() override { try { vk.idle(); } catch (std::exception&) {} }
+    ~VulkanBackend() override { load.reset(); try { vk.idle(); } catch (std::exception&) {} }
     std::string deviceName() const override { return name; }
     std::string deviceTag() const override { return vk.props.deviceType == VK_PHYSICAL_DEVICE_TYPE_CPU ? "lavapipe" : vk.props.vendorID == 0x8086 ? "intel" : vk.props.vendorID == 0x1002 ? "amd" : vk.props.vendorID == 0x10DE ? "nvidia" : "gpu"; }
     std::string apiName() const override { return strf("Vulkan %u.%u.%u", VK_API_VERSION_MAJOR(vk.props.apiVersion), VK_API_VERSION_MINOR(vk.props.apiVersion), VK_API_VERSION_PATCH(vk.props.apiVersion)); }
     bool uncapped() const override { return !swap || swap->uncapped(); }
     const std::vector<TestInfo>& tests() const override { return infos; }
     std::string skipReason(int i) override { for (auto& n : defs[i].need) if (auto m = vk.missing(n); !m.empty()) return m; for (auto& n : defs[i].side) if (auto m = missingSide(vk, n); !m.empty()) return m; return ""; }
-    void valCheck() { if (vk.valErrors) { auto m = strf("%d validation error(s): %.400s", vk.valErrors, vk.valFirst.c_str()); vk.valErrors = 0; throw std::runtime_error(m); } }
+    void valCheck() { if (vk.valErrors) { std::lock_guard l(vk.valLock); auto m = strf("%d validation error(s): %.400s", vk.valErrors.load(), vk.valFirst.c_str()); vk.valErrors = 0; throw std::runtime_error(m); } }
     void beginTest(int i) override {
         cur = i; vk.valErrors = 0; vk.idle();
         env = std::make_unique<Env>(vk); env->wsi = swap.get(); if (!defs[i].side.empty()) env->openSide(defs, defs[i].side); env->inject = vk.opt.injectFail == defs[i].id || vk.opt.injectFail == "all";
@@ -97,7 +98,7 @@ public:
         if (env && env->live() != live) throw std::logic_error("test creates objects every frame");   // would leak for as long as the feature is shown
         VkPipelineStageFlags ws = VK_PIPELINE_STAGE_ALL_COMMANDS_BIT; VkSubmitInfo s{VK_STRUCTURE_TYPE_SUBMIT_INFO}; s.commandBufferCount = 1; s.pCommandBuffers = &f.c; VkSemaphore done = present ? swap->done(idx) : VK_NULL_HANDLE;
         if (present) { s.waitSemaphoreCount = 1; s.pWaitSemaphores = &f.acq; s.pWaitDstStageMask = &ws; s.signalSemaphoreCount = 1; s.pSignalSemaphores = &done; }
-        VK(vkQueueSubmit(vk.q, 1, &s, f.f)); started[fi] = true; f.pending = true;
+        VK(vk.submit(vk.q, s, f.f)); started[fi] = true; f.pending = true;
         if (present) swap->present(idx);
         fi = (fi + 1) % kFrames;
         valCheck();                                      // also between tests: an error in the base renderer must not go unnoticed
@@ -116,6 +117,12 @@ public:
         vk.idle(); Env e(vk); auto p = e.px(scene); std::FILE* f = std::fopen(path.c_str(), "wb"); if (!f) throw std::runtime_error("cannot write " + path);
         std::fprintf(f, "P6 %d %d 255\n", kW, kH); std::vector<uint8_t> o; o.reserve(p.size() * 3); for (auto x : p) { o.push_back(x); o.push_back(x >> 8); o.push_back(x >> 16); } bool ok = std::fwrite(o.data(), 1, o.size(), f) == o.size(); if (std::fclose(f) || !ok) throw std::runtime_error("cannot write " + path);
     }
+    void stressStart() override {
+        base->run([&](VkCommandBuffer c) { VkClearColorValue k{{.9f, .35f, .1f, 1}}; auto r = effect.range(); vkCmdClearColorImage(c, effect.i, VK_IMAGE_LAYOUT_GENERAL, &k, 1, &r); });
+        load = std::make_unique<Stress>(vk); if (vk.opt.injectHang == "all") blockQueue();
+    }
+    StressState stress() const override { return load ? load->state() : StressState{}; }
+    void stressStop() override { if (load) load->stop(); }
     Coverage coverage() override { return buildCoverage(vk, defs); }
 private:
     bool started[kFrames] = {};

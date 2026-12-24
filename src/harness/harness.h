@@ -5,9 +5,11 @@
 #include <memory>
 #include <string>
 #include <vector>
+#include "platform.h"
 
 enum class Status { NotRun, Pass, Fail, Skip };
 const char* statusName(Status);
+std::string jsonString(const std::string&);
 struct Record {
     TestInfo info; Status status = Status::NotRun; std::string detail;
     double fps = 0, low1 = 0, gpuMs = -1; int frames = 0;
@@ -19,6 +21,7 @@ public:
     void reset(int warmup) { dt_.clear(); gpu_ = 0; gpuN_ = 0; skip_ = warmup; }
     void add(double seconds, double gpuMs);
     void store(Record&) const;
+    size_t size() const { return dt_.size(); }
 };
 struct RunResult {
     std::vector<Record> rec; Coverage cov;
@@ -38,7 +41,7 @@ class Report {
     std::string dir_; File log_; std::vector<std::unique_ptr<ReportSink>> sinks_;
 public:
     Report(const std::string& root, const std::string& tag);
-    void line(const char* fmt, ...) __attribute__((format(printf, 2, 3)));
+    void line(const char* fmt, ...) PRINTF_LIKE(2, 3);
     void finish(const RunResult&);
     const std::string& dir() const { return dir_; }
 };

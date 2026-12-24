@@ -11,9 +11,10 @@
 struct Options {
     bool demo = false, headless = false, validate = false, list = false, nogame = false, vsync = false;
     int sector = 0, ticks = 120;
+    double stability = 0;                        // minutes; 0 = normal run
     double gpuTimeout = 20, stallLimit = 0;      // stallLimit: seconds without progress before the watchdog ends the run; 0 = automatic
     uint64_t seed = 1;
-    std::string api = "vulkan", device, test, injectFail, injectLost, injectHang, allowFail, shots, out = "results";
+    std::string api = "vulkan", device, test, injectFail, injectLost, injectHang, allowFail, shots, record, out = "results";
 };
 struct TestInfo { std::string id, name; int sector = 0; };
 struct Coverage { std::vector<std::string> covered, uncoveredFeatures, uncoveredExts, promotedExts; };
@@ -24,6 +25,10 @@ struct DeviceLost : std::runtime_error { using runtime_error::runtime_error; };
 struct DeviceHung : DeviceLost { using DeviceLost::DeviceLost; };
 // Thrown by beginTest when support is only discovered during setup; reported as SKIPPED.
 struct SkipTest : std::runtime_error { using runtime_error::runtime_error; };
+
+// --stability: what the backend's stress threads have done so far.
+struct StressStat { std::string id, name; uint64_t runs = 0, failures = 0; std::string error; };
+struct StressState { int threads = 0; std::vector<StressStat> jobs; };
 
 struct Backend {
     virtual ~Backend() = default;
@@ -40,6 +45,10 @@ struct Backend {
     virtual void resized() = 0;
     virtual void screenshot(const std::string& path) = 0;
     virtual Coverage coverage() = 0;
+    // Optional: load the GPU from several threads while render() keeps being called.
+    virtual void stressStart() { throw std::runtime_error("this graphics API has no stability mode yet"); }
+    virtual StressState stress() const { return {}; }   // throws DeviceLost / DeviceHung if a stress thread hit one
+    virtual void stressStop() {}                 // waits for the threads; stress() stays readable
 };
 
 // Factory: maps an API name (--api) to a constructor. New APIs register here and nothing else changes.

@@ -9,12 +9,12 @@ Write ub(uint32_t n, const Buf& b) { Write w{n, VK_DESCRIPTOR_TYPE_UNIFORM_BUFFE
 Write tx(uint32_t n, const Img& i, VkSampler s) { Write w{n, VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER}; w.img = {s, i.v, VK_IMAGE_LAYOUT_GENERAL}; return w; }
 Write si(uint32_t n, const Img& i) { Write w{n, VK_DESCRIPTOR_TYPE_STORAGE_IMAGE}; w.img = {VK_NULL_HANDLE, i.v, VK_IMAGE_LAYOUT_GENERAL}; return w; }
 
-Env::Env(Vk& v) : vk(v), dev(v.dev) {
+Env::Env(Vk& v, VkQueue only) : shared_(!only), vk(v), dev(v.dev), queue(only ? only : v.q) {
     VkCommandPoolCreateInfo ci{VK_STRUCTURE_TYPE_COMMAND_POOL_CREATE_INFO, nullptr, VK_COMMAND_POOL_CREATE_RESET_COMMAND_BUFFER_BIT, vk.qf};
     VK(vkCreateCommandPool(dev, &ci, nullptr, &pool)); defer([this] { vkDestroyCommandPool(dev, pool, nullptr); });
 }
 Env::~Env() {
-    try { vk.idle(); } catch (std::exception&) {}         // a lost device may still be cleaned up; a hung one is abandoned
+    if (shared_) try { vk.idle(); } catch (std::exception&) {}         // a lost device may still be cleaned up; a hung one is abandoned
     if (!*vk.hung) for (auto i = del_.rbegin(); i != del_.rend(); ++i) (*i)();
 }
 void Env::openSide(const Tests& t, const std::vector<std::string>& f) { sideVk_ = std::make_unique<Vk>(vk, t, f); side_ = std::make_unique<Env>(*sideVk_); }
@@ -32,6 +32,12 @@ Buf Env::buf(VkDeviceSize size, const void* data, VkBufferUsageFlags extra, cons
     if (data) std::memcpy(b.map, data, size); else std::memset(b.map, 0, size);
     if (bda) { VkBufferDeviceAddressInfo a{VK_STRUCTURE_TYPE_BUFFER_DEVICE_ADDRESS_INFO, nullptr, b.b}; b.addr = vkGetBufferDeviceAddress(dev, &a); }
     return b;
+}
+Buf Env::vram(VkDeviceSize size) {
+    Buf b; b.size = size; VkBufferCreateInfo ci{VK_STRUCTURE_TYPE_BUFFER_CREATE_INFO}; ci.size = size; ci.usage = VK_BUFFER_USAGE_TRANSFER_SRC_BIT | VK_BUFFER_USAGE_TRANSFER_DST_BIT | VK_BUFFER_USAGE_STORAGE_BUFFER_BIT;
+    VK(vkCreateBuffer(dev, &ci, nullptr, &b.b)); defer([d = dev, x = b.b] { vkDestroyBuffer(d, x, nullptr); }); VkMemoryRequirements r; vkGetBufferMemoryRequirements(dev, b.b, &r);
+    VkMemoryAllocateInfo ai{VK_STRUCTURE_TYPE_MEMORY_ALLOCATE_INFO, nullptr, r.size, vk.memType(r.memoryTypeBits, 0, VK_MEMORY_PROPERTY_DEVICE_LOCAL_BIT)}; VK(vkAllocateMemory(dev, &ai, nullptr, &b.m)); defer([d = dev, x = b.m] { vkFreeMemory(d, x, nullptr); });
+    VK(vkBindBufferMemory(dev, b.b, b.m, 0)); return b;
 }
 static VkImageAspectFlags aspect(VkFormat f) {
     switch (f) { case VK_FORMAT_D32_SFLOAT: case VK_FORMAT_D16_UNORM: return VK_IMAGE_ASPECT_DEPTH_BIT; case VK_FORMAT_S8_UINT: return VK_IMAGE_ASPECT_STENCIL_BIT;
@@ -135,7 +141,7 @@ void Env::run(const std::function<void(VkCommandBuffer)>& fn) {
 void Env::submit(VkCommandBuffer c, const void* next) {
     VkFenceCreateInfo fi{VK_STRUCTURE_TYPE_FENCE_CREATE_INFO}; VkFence f; VK(vkCreateFence(dev, &fi, nullptr, &f));
     VkSubmitInfo s{VK_STRUCTURE_TYPE_SUBMIT_INFO, next}; s.commandBufferCount = 1; s.pCommandBuffers = &c;
-    try { VK(vkQueueSubmit(vk.q, 1, &s, f)); wait(f); } catch (DeviceHung&) { throw; } catch (...) { vkDestroyFence(dev, f, nullptr); throw; }
+    try { VK(vk.submit(queue, s, f)); wait(f); } catch (DeviceHung&) { throw; } catch (...) { vkDestroyFence(dev, f, nullptr); throw; }
     vkDestroyFence(dev, f, nullptr);
 }
 void Env::bar(VkCommandBuffer c) {

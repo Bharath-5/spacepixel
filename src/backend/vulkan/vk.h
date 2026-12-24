@@ -5,7 +5,10 @@
 #include <array>
 #include <cstring>
 #include <functional>
+#include <atomic>
 #include <map>
+#include <mutex>
+#include "platform.h"
 #include <memory>
 #include <set>
 #include <thread>
@@ -15,7 +18,7 @@ const std::vector<uint32_t>& spv(const std::string& name);   // generated
 struct VkError : std::runtime_error { VkResult r; VkError(VkResult r, const std::string& w); };
 VkResult vkck(VkResult r, const char* what);                  // throws VkError / DeviceLost on failure
 #define VK(x) vkck((x), #x)
-std::string strf(const char* fmt, ...) __attribute__((format(printf, 1, 2)));
+std::string strf(const char* fmt, ...) PRINTF_LIKE(1, 2);
 
 struct FeatureStruct { const char* name; VkStructureType st; size_t size; const char* ext; int core; std::vector<std::pair<const char*, size_t>> bits; };
 
@@ -24,8 +27,8 @@ using Tests = std::vector<TestDef>;
 // Owns the API handles. A base class, so they are released even when Vk's constructor throws.
 struct VkHandles {
     VkInstance inst{}; VkDevice dev{}; VkSurfaceKHR surf{}; VkDebugUtilsMessengerEXT dbg{}; bool ownsInstance = true;
-    std::shared_ptr<bool> hung = std::make_shared<bool>(false);   // shared with side devices; once set, GPU objects are abandoned
-    int valErrors = 0; std::string valFirst;              // written by the validation callback
+    std::shared_ptr<std::atomic<bool>> hung = std::make_shared<std::atomic<bool>>(false);   // shared with side devices; once set, GPU objects are abandoned
+    std::atomic<int> valErrors{0}; std::string valFirst; std::mutex valLock;   // written by the validation callback, from any thread
     VkHandles() = default; VkHandles(const VkHandles&) = delete; ~VkHandles();
 };
 struct Vk : VkHandles {
@@ -36,6 +39,10 @@ struct Vk : VkHandles {
     std::set<std::string> exts, allExts, feats, allFeats;     // enabled / reported
     Vk(const Options&, void* win, const Tests&);
     Vk(const Vk& parent, const Tests&, const std::vector<std::string>& extra);   // side device: the parent's features plus `extra`
+    // Queues must not be used by two threads at once; everything that can run during --stability submits through these.
+    std::unique_lock<std::mutex> lock(VkQueue x) const { return std::unique_lock(qm_[x != q]); }
+    VkResult submit(VkQueue x, uint32_t n, const VkSubmitInfo* i, VkFence f) const { auto l = lock(x); return vkQueueSubmit(x, n, i, f); }
+    VkResult submit(VkQueue x, const VkSubmitInfo& i, VkFence f = VK_NULL_HANDLE) const { return submit(x, 1, &i, f); }
     void idle() const;                                   // like vkDeviceWaitIdle, but gives up after --gpu-timeout
     void wait(VkFence) const;                            // throws DeviceHung on timeout
     double ticksToUs(uint64_t a, uint64_t b) const { uint32_t n = qprops.timestampValidBits; return double((b - a) & (n >= 64 ? ~0ull : (1ull << n) - 1)) * props.limits.timestampPeriod / 1000; }
@@ -45,6 +52,7 @@ struct Vk : VkHandles {
     // "" if available. Forms: featureBit, VK_ext_name, api:1.N, wsi
     std::string missing(const std::string& need) const;
 private:
+    mutable std::mutex qm_[2];
     void createDevice(const Tests&, const std::vector<std::string>& extra);
 };
 struct Buf { VkBuffer b{}; VkDeviceMemory m{}; VkDeviceSize size = 0; void* map = nullptr; VkDeviceAddress addr = 0; };
@@ -84,14 +92,14 @@ struct GP {
 struct Wsi;
 class Env {
     std::unique_ptr<Vk> sideVk_; std::unique_ptr<Env> side_;    // destroyed after this Env's own objects
-    std::vector<std::function<void()>> del_; std::string err_; size_t cmds_ = 0;
+    std::vector<std::function<void()>> del_; std::string err_; size_t cmds_ = 0; bool shared_;
 public:
-    Vk& vk; VkDevice dev; VkCommandPool pool{}; bool inject = false; Wsi* wsi = nullptr; VkRenderingFlags rflags = 0;
+    Vk& vk; VkDevice dev; VkQueue queue; VkCommandPool pool{}; bool inject = false; Wsi* wsi = nullptr; VkRenderingFlags rflags = 0;
     std::function<void(VkCommandBuffer, float)> frame;   // recorded once per game frame, and once before each check
     std::function<void(float)> step;                     // CPU work / own submits, once per game frame
     std::function<void()> check;                         // inspects results produced at t = 0
     const Img* view = nullptr; Img viewImg; Buf viewBuf; int viewLayer = 0;   // what the in-game core displays
-    explicit Env(Vk&); ~Env();
+    explicit Env(Vk&, VkQueue only = VK_NULL_HANDLE); ~Env();   // only: used by one stress thread, which waits for its own work
     Env(const Env&) = delete;
     void openSide(const Tests&, const std::vector<std::string>& features);
     Env& side() { return *side_; }                       // the test's own device, when TestDef::side is set
@@ -102,6 +110,7 @@ public:
     // --- resources ---
     Buf buf(VkDeviceSize, const void* data = nullptr, VkBufferUsageFlags extra = 0, const void* next = nullptr);
     template <class T> Buf bufv(const std::vector<T>& v, VkBufferUsageFlags extra = 0) { return buf(v.size() * sizeof(T), v.data(), extra); }
+    Buf vram(VkDeviceSize);                              // device-local, not mapped
     Buf out() { Buf b = buf(64 * 64 * 4); show(b); return b; }
     Img img(ImgDesc = {});
     Img target() { Img i = img(); show(i); return i; }

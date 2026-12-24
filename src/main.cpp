@@ -1,6 +1,6 @@
 // Command line, window and input. The run itself lives in harness/runner.
 #include "game/sectors.h"
-#include "harness/runner.h"
+#include "harness/stability.h"
 #include <SDL3/SDL.h>
 #include <chrono>
 #include <csignal>
@@ -13,8 +13,9 @@ static volatile std::sig_atomic_t gStop = 0;
 static void usage() {
     std::printf("SpacePixel - a space shooter that validates graphics features as you play\n"
         "  --demo              play itself start to finish, print the summary and exit\n"
+        "  --stability MIN     stress the GPU from several threads for MIN minutes and check every result\n"
         "  --api NAME          graphics API (default vulkan)\n"
-        "  --device NAME       intel, lavapipe, or a device index\n"
+        "  --device NAME       part of the name (e.g. nvidia, radeon), intel, lavapipe, or a device index\n"
         "  --headless          no window; implies --demo\n"
         "  --validate          enable validation layers; any error fails the active test\n"
         "  --sector N          only run sector N (1-%d)\n"
@@ -27,6 +28,7 @@ static void usage() {
         "  --gpu-timeout S     seconds before a GPU that does not finish counts as hung (default 20)\n"
         "  --out DIR           results root (default ./results)\n"
         "  --shots DIR         save a screenshot during every feature window\n"
+        "  --record DIR        save 20 pictures per second of game time (for GIFs; FPS is not meaningful)\n"
         "  --allow-fail ID     do not let this known failure change the exit code\n"
         "  --inject-fail ID    corrupt a test's readbacks ('all' for every test) to prove it can fail\n"
         "  --inject-lost ID    simulate a lost device during a test\n"
@@ -39,7 +41,8 @@ static bool parse(int c, char** v, Options& o) {
         {"--demo", [&] { o.demo = true; }}, {"--headless", [&] { o.headless = o.demo = true; }}, {"--validate", [&] { o.validate = true; }},
         {"--list", [&] { o.list = o.headless = true; }}, {"--tests-only", [&] { o.nogame = o.demo = true; }}, {"--vsync", [&] { o.vsync = true; }}};
     const std::map<std::string, std::function<void(const std::string&)>> values{
-        {"--api", [&](auto& s) { o.api = s; }}, {"--device", [&](auto& s) { o.device = s; }}, {"--test", [&](auto& s) { o.test = s; }}, {"--out", [&](auto& s) { o.out = s; }}, {"--shots", [&](auto& s) { o.shots = s; }},
+        {"--api", [&](auto& s) { o.api = s; }}, {"--device", [&](auto& s) { o.device = s; }}, {"--test", [&](auto& s) { o.test = s; }}, {"--out", [&](auto& s) { o.out = s; }}, {"--shots", [&](auto& s) { o.shots = s; }}, {"--record", [&](auto& s) { o.record = s; }},
+        {"--stability", [&](auto& s) { o.stability = std::stod(s); if (!(o.stability > 0 && o.stability <= 1e5)) throw std::invalid_argument(s); }},
         {"--allow-fail", [&](auto& s) { o.allowFail = s; }}, {"--inject-fail", [&](auto& s) { o.injectFail = s; }}, {"--inject-lost", [&](auto& s) { o.injectLost = s; }}, {"--inject-hang", [&](auto& s) { o.injectHang = s; }},
         {"--sector", [&](auto& s) { o.sector = std::stoi(s); if (o.sector < 1 || o.sector > kSectorCount) throw std::invalid_argument(s); }},
         {"--seed", [&](auto& s) { o.seed = std::stoull(s); }}, {"--window-ticks", [&](auto& s) { o.ticks = std::stoi(s); if (o.ticks < 1) throw std::invalid_argument(s); }},
@@ -53,6 +56,7 @@ static bool parse(int c, char** v, Options& o) {
         if (++i >= c) throw std::runtime_error(a + " needs a value");
         try { f->second(v[i]); } catch (std::logic_error&) { throw std::runtime_error("bad value for " + a + ": " + v[i]); }
     }
+    if (o.stability > 0 && (o.sector || !o.test.empty() || o.nogame || o.list || !o.record.empty())) throw std::runtime_error("--stability runs its own workload; it cannot be combined with --sector, --test, --tests-only, --list or --record");
     return true;
 }
 class SdlHost final : public Host {
@@ -88,10 +92,12 @@ int main(int argc, char** argv) {
     std::signal(SIGINT, stop); std::signal(SIGTERM, stop);
     try {
         Options o; if (!parse(argc, argv, o)) return kOk;
-        if (!o.shots.empty()) std::filesystem::create_directories(o.shots);
+        for (auto& d : {o.shots, o.record}) if (!d.empty()) std::filesystem::create_directories(d);
         BackendRegistry reg; registerVulkanBackend(reg);
         SdlHost host(o.headless);
-        Runner run(o, [&](bool fresh) { if (fresh && host.window()) host.open(); return reg.create(o, host.window()); }, host);
+        Runner::Factory make = [&](bool fresh) { if (fresh && host.window()) host.open(); return reg.create(o, host.window()); };
+        if (o.stability > 0) { StabilityRunner st(o, make, host); int rc = st.run(); if (st.abandoned()) std::_Exit(rc); return rc; }
+        Runner run(o, make, host);
         int rc = o.list ? run.list() : run.run();
         if (run.hung()) { std::fflush(nullptr); std::_Exit(rc); }   // driver threads may still be stuck; a normal exit could block
         return rc;

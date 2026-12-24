@@ -1,7 +1,12 @@
 // Warp Gate: Vulkan 1.1 and 1.2.
 #include "common.h"
 #include <memory>
+#ifdef _WIN32
+#include <io.h>                                          // the fd tests compile everywhere and are skipped on Windows
+#define close _close
+#else
 #include <unistd.h>
+#endif
 
 static uint32_t half(float f) { uint32_t b; std::memcpy(&b, &f, 4); if (!(b & 0x7fffffff)) return b >> 16; return (b >> 16 & 0x8000) | (((b >> 23 & 255) - 112) << 10) | (b >> 13 & 1023); }
 static VkCommandBuffer record(Env& e, const std::function<void(VkCommandBuffer)>& f) { auto c = e.cmd(); VkCommandBufferBeginInfo b{VK_STRUCTURE_TYPE_COMMAND_BUFFER_BEGIN_INFO}; VK(vkBeginCommandBuffer(c, &b)); Env::bar(c); f(c); Env::bar(c); VK(vkEndCommandBuffer(c)); return c; }

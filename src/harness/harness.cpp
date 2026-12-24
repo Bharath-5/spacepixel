@@ -43,7 +43,7 @@ void Report::line(const char* fmt, ...) {
 int RunResult::count(Status s, int sector) const {
     return (int)std::count_if(rec.begin(), rec.end(), [&](auto& r) { return r.status == s && (!sector || r.info.sector == sector); });
 }
-static std::string esc(const std::string& s) {
+std::string jsonString(const std::string& s) {
     std::string o = "\"";
     for (unsigned char c : s) {
         if (c == '"' || c == '\\') { o += '\\'; o += c; }
@@ -53,11 +53,11 @@ static std::string esc(const std::string& s) {
     return o + "\"";
 }
 static std::string arr(const std::vector<std::string>& v) {
-    std::string o = "["; for (size_t i = 0; i < v.size(); i++) o += (i ? "," : "") + esc(v[i]); return o + "]";
+    std::string o = "["; for (size_t i = 0; i < v.size(); i++) o += (i ? "," : "") + jsonString(v[i]); return o + "]";
 }
 void SummarySink::print(std::FILE* f, const RunResult& r0, bool full) {
     int P = r0.count(Status::Pass), F = r0.count(Status::Fail), S = r0.count(Status::Skip), N = r0.count(Status::NotRun);
-    auto p = [&](const char* fmt, auto... a) { std::fprintf(f, fmt, a...); };
+    auto p = [&](const char* fmt, auto... a) { if constexpr (sizeof...(a)) std::fprintf(f, fmt, a...); else std::fputs(fmt, f); };
     p("%s", "\n================ SPACEPIXEL SUMMARY ================\n");
     p("Device : %s\nAPI    : %s\nSeed   : %llu   Score: %d   Deaths: %d   Game hash: %s\n", r0.device.c_str(), r0.api.c_str(), (unsigned long long)r0.seed, r0.score, r0.deaths, r0.gameHash.c_str());
     p("Time   : %.1f s   Validation layers: %s   Mode: %s\n\n", r0.seconds, r0.validate ? "on" : "off", r0.headless ? "headless" : "windowed");
@@ -90,12 +90,12 @@ void SummarySink::write(std::FILE* f, const RunResult& r) const { print(f, r, tr
 void JsonSink::write(std::FILE* f, const RunResult& r0) const {
     int P = r0.count(Status::Pass), F = r0.count(Status::Fail), S = r0.count(Status::Skip), N = r0.count(Status::NotRun);
     std::fprintf(f, "{\n\"fatal\":%s,\"device\":%s,\"api\":%s,\"seed\":%llu,\"score\":%d,\"deaths\":%d,\"game_hash\":%s,\"seconds\":%.2f,\"fps_capped\":%s,\"validation\":%s,\"headless\":%s,\n",
-        esc(r0.fatal).c_str(), esc(r0.device).c_str(), esc(r0.api).c_str(), (unsigned long long)r0.seed, r0.score, r0.deaths, esc(r0.gameHash).c_str(), r0.seconds,
+        jsonString(r0.fatal).c_str(), jsonString(r0.device).c_str(), jsonString(r0.api).c_str(), (unsigned long long)r0.seed, r0.score, r0.deaths, jsonString(r0.gameHash).c_str(), r0.seconds,
         r0.capped ? "true" : "false", r0.validate ? "true" : "false", r0.headless ? "true" : "false");
     std::fprintf(f, "\"totals\":{\"pass\":%d,\"fail\":%d,\"skipped\":%d,\"not_run\":%d},\n\"tests\":[\n", P, F, S, N);
     for (size_t i = 0; i < r0.rec.size(); i++) {
         auto& r = r0.rec[i];
-        std::fprintf(f, "{\"id\":%s,\"name\":%s,\"sector\":%d,\"status\":\"%s\",\"detail\":%s", esc(r.info.id).c_str(), esc(r.info.name).c_str(), r.info.sector, statusName(r.status), esc(r.detail).c_str());
+        std::fprintf(f, "{\"id\":%s,\"name\":%s,\"sector\":%d,\"status\":\"%s\",\"detail\":%s", jsonString(r.info.id).c_str(), jsonString(r.info.name).c_str(), r.info.sector, statusName(r.status), jsonString(r.detail).c_str());
         if (r.frames) std::fprintf(f, ",\"frames\":%d,\"avg_fps\":%.2f,\"low1_fps\":%.2f", r.frames, r.fps, r.low1);
         if (r.gpuMs >= 0) std::fprintf(f, ",\"gpu_ms\":%.4f", r.gpuMs);
         std::fprintf(f, "}%s\n", i + 1 < r0.rec.size() ? "," : "");

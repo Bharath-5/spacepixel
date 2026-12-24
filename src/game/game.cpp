@@ -229,7 +229,7 @@ void Game::draw(DrawList& d, const Hud& h) const {
     for (int i = 0; i < n; i++) spr(d, S_RECT, 20 + w * (i + .5f), 14, std::max(1.f, w / 2 - .8f), 7, h.cells[i] == 4 ? col[4] * (.6f + .4f * std::sin(T * 10)) : col[h.cells[i]]);
     char b[200];
     std::snprintf(b, sizeof b, "COVERED %d/%d (%d%%)  LEFT %d   PASS %d  FAIL %d  SKIP %d", done, n, n ? done * 100 / n : 0, n - done, cnt[1], cnt[2], cnt[3]);
-    drawText(d, 20, 28, 2, b, {.8, .9, 1, 1});
+    drawText(d, 20, 28, 2, h.progress.empty() ? b : h.progress, {.8, .9, 1, 1});
     std::snprintf(b, sizeof b, "FPS %.0f", h.fps); drawText(d, kW - 110, 28, 2, b, {.5, 1, .6, 1});
     spr(d, S_RECT, kW / 2.f, kH - 13.f, kW / 2.f, 14, {.02, .04, .09, .8});
     if (!h.feature.empty()) { drawText(d, 20, kH - 20, 2, "SECTOR " + std::to_string(sector_) + ": " + h.feature + "  " + h.status, {.5, .9, 1, 1}); }

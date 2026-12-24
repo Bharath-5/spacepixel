@@ -1,16 +1,18 @@
 // Runner behaviour without a GPU: a scripted backend and a fake clock.
-#include "harness/runner.h"
+#include "harness/stability.h"
 #include "game/sectors.h"
 #include <filesystem>
 #include <fstream>
 #include <iterator>
+#ifndef _WIN32
 #include <sys/wait.h>
 #include <unistd.h>
+#endif
 
 static int bad = 0;
 #define CHECK(x) do { if (!(x)) { std::printf("%s:%d: CHECK failed: %s\n", __FILE__, __LINE__, #x); bad++; } } while (0)
 
-struct Script { std::map<std::string, std::string> act; int creates = 0, fresh = 0, resized = 0, failCreateAt = -1, idleFailures = 0, aborts = 0, shots = 0; };
+struct Script { std::map<std::string, std::string> act; int creates = 0, fresh = 0, resized = 0, failCreateAt = -1, idleFailures = 0, aborts = 0, shots = 0; mutable int polls = 0; int stressFailAt = -1, stressLostAt = -1; bool stopped = false, idleJob = false; };
 struct Fake : Backend {
     Script& s; std::vector<TestInfo> t; std::string cur;
     explicit Fake(Script& x) : s(x) { for (int k = 0; k < 12; k++) t.push_back({"t" + std::to_string(k), "T", k / 6 + 1}); }
@@ -21,7 +23,7 @@ struct Fake : Backend {
     const std::vector<TestInfo>& tests() const override { return t; }
     std::string act(int i) { auto f = s.act.find(t[(size_t)i].id); return f == s.act.end() ? "" : f->second; }
     std::string skipReason(int i) override { return act(i) == "unsupported" ? "no feature" : ""; }
-    void run(const char* when) { if (cur == std::string("fail-") + when) throw std::runtime_error("boom"); if (cur == std::string("lost-") + when) throw DeviceLost("lost"); if (cur == std::string("hang-") + when) throw DeviceHung("hung"); if (cur == std::string("block-") + when) for (;;) pause(); }
+    void run(const char* when) { if (cur == std::string("fail-") + when) throw std::runtime_error("boom"); if (cur == std::string("lost-") + when) throw DeviceLost("lost"); if (cur == std::string("hang-") + when) throw DeviceHung("hung"); if (cur == std::string("block-") + when) for (;;) std::this_thread::sleep_for(std::chrono::hours(1)); }
     void beginTest(int i) override { cur = act(i); if (cur == "skip") throw SkipTest("found late"); run("begin"); }
     void endTest() override { run("end"); cur.clear(); }
     void abortTest() override { s.aborts++; bool h = cur == "fail-then-hang"; cur.clear(); if (h) throw DeviceHung("cleanup hung"); }
@@ -29,6 +31,12 @@ struct Fake : Backend {
     void resized() override { s.resized++; }
     void screenshot(const std::string&) override { s.shots++; throw std::runtime_error("disk full"); }
     Coverage coverage() override { return {}; }
+    void stressStart() override {}
+    void stressStop() override { s.stopped = true; }
+    StressState stress() const override {
+        int n = s.polls++; if (s.stressLostAt >= 0 && n >= s.stressLostAt) throw DeviceLost("lost under load"); bool f = s.stressFailAt >= 0 && n >= s.stressFailAt;
+        return {4, {{"a", "Job A", (uint64_t)n + 1, f ? 3u : 0u, f ? "bad \"data\"" : ""}, {"b", "Job B", s.idleJob ? 0u : 5u, 0, ""}}};
+    }
 };
 struct FakeHost : Host {
     double t = 0, dt; int polls = 0, quitAt = -1;
@@ -42,6 +50,13 @@ static Out go(Script& s, Options o = {}, double dt = 1 / 50., int quitAt = -1) {
     o.demo = true; o.ticks = 20; o.out = "runner_test_results"; FakeHost h(dt); h.quitAt = quitAt;
     Runner r(o, [&](bool fresh) -> std::unique_ptr<Backend> { if (s.creates++ == s.failCreateAt) throw std::runtime_error("no device"); s.fresh += fresh; return std::make_unique<Fake>(s); }, h);
     int rc = r.run(); return {rc, r.result(), r.reportDir(), r.hung()};
+}
+struct SOut { int rc; StabilityResult r; std::string text, json; };
+static std::string slurp(const std::string&);
+static SOut soak(Script& s, double minutes, int quitAt = -1) {
+    Options o; o.demo = true; o.stability = minutes; o.out = "runner_test_soak"; std::filesystem::remove_all(o.out); FakeHost h(1 / 30.); h.quitAt = quitAt;
+    StabilityRunner r(o, [&](bool) { return std::make_unique<Fake>(s); }, h); int rc = r.run(); std::string d; for (auto& e : std::filesystem::directory_iterator(o.out)) d = e.path().string();
+    return {rc, r.result(), slurp(d + "/summary.txt"), slurp(d + "/results.json")};
 }
 static std::string slurp(const std::string& p) { std::ifstream f(p); return {std::istreambuf_iterator<char>(f), {}}; }
 static Status st(const Out& o, int i) { return o.r.rec[(size_t)i].status; }
@@ -61,14 +76,23 @@ int main() {
     { Script s; Options p; p.shots = "unused"; auto o = go(s, p); CHECK(o.rc == kOk && s.shots == 12 + 2 + 1); }   // one per test, sector and victory; screenshot errors are only warnings
     { Script s; s.act = {{"t3", "fail-end"}}; Options p; p.allowFail = "t3"; auto o = go(s, p); CHECK(o.rc == kOk && o.r.count(Status::Fail) == 1); }
     { Script a, b; Options p; p.seed = 9; auto x = go(a, p, 1 / 150.), y = go(b, p, 1 / 23.); CHECK(x.r.gameHash == y.r.gameHash && x.r.score == y.r.score); p.seed = 10; Script c; CHECK(go(c, p).r.gameHash != x.r.gameHash); }
+#ifndef _WIN32                                           // needs fork
     // A driver call that never returns: the watchdog reports and ends the process.
     { Script s; s.act = {{"t4", "block-render"}}; Options p; p.stallLimit = .5; std::fflush(stdout); std::filesystem::remove_all("runner_test_stall"); p.out = "runner_test_stall";
       pid_t c = fork(); if (!c) { p.demo = true; p.ticks = 20; FakeHost h(1 / 50.); Runner r(p, [&](bool) { return std::make_unique<Fake>(s); }, h); std::_Exit(r.run() + 50); }
       int w = 0; waitpid(c, &w, 0); CHECK(WIFEXITED(w) && WEXITSTATUS(w) == kError); std::string t; for (auto& d : std::filesystem::directory_iterator("runner_test_stall")) t = slurp(d.path().string() + "/summary.txt");
       CHECK(t.find("never returned") != t.npos && t.find("PASS 4   FAIL 1") != t.npos); }
+#endif
     { Script s; Options p; p.test = "nope"; bool threw = false; try { go(s, p); } catch (std::exception&) { threw = true; } CHECK(threw); }
+    // Stability runs: time limit, wrong results, a lost device, a job that never finishes, and an early exit.
+    { Script s; auto o = soak(s, 2); CHECK(o.rc == kOk && o.r.finished && s.stopped && o.r.timeline.size() >= 9 && o.r.seconds >= 120 && o.r.seconds < 121); CHECK(o.text.find("RESULT: STABLE") != o.text.npos && o.json.find("\"result\":\"stable\"") != o.json.npos); }
+    { Script s; s.stressFailAt = 6; auto o = soak(s, 1); CHECK(o.rc == kTestFailed && o.text.find("UNSTABLE") != o.text.npos && o.json.find("bad \\\"data\\\"") != o.json.npos); }
+    { Script s; s.stressLostAt = 6; auto o = soak(s, 1); CHECK(o.rc == kTestFailed && !o.r.finished && s.stopped && o.text.find("lost under load") != o.text.npos); }
+    { Script s; s.idleJob = true; auto o = soak(s, 1); CHECK(o.rc == kTestFailed && o.text.find("never completed") != o.text.npos); }
+    { Script s; auto o = soak(s, 1, 300); CHECK(o.rc == kIncomplete && o.text.find("NOT FINISHED") != o.text.npos); }
+    { StabilityResult r; for (int i = 0; i < 6; i++) r.timeline.push_back({i * 60., i < 3 ? 100. : 50., 0, 0, 100. + i * 40, 0, 0}); CHECK(r.warnings().size() == 2 && r.problems().empty()); }
     // The last boss must be gone, and nothing may shoot, once the run is won.
     { Game g(3); g.startSector(kSectorCount, 1); g.spawnBoss(); for (int i = 0; i < 300; i++) g.tick({}); CHECK(g.bossAlive()); g.victory(); CHECK(!g.bossAlive()); int d = g.deaths, sc = g.score; for (int i = 0; i < 300; i++) g.tick({}); CHECK(g.deaths == d && g.score >= sc); }
-    std::filesystem::remove_all("runner_test_stall"); std::filesystem::remove_all("runner_test_results");
+    std::filesystem::remove_all("runner_test_stall"); std::filesystem::remove_all("runner_test_results"); std::filesystem::remove_all("runner_test_soak");
     std::printf(bad ? "%d checks failed\n" : "all runner checks passed\n", bad); return bad != 0;
 }

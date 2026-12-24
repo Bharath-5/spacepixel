@@ -1,0 +1,50 @@
+name: build
+on: [push, pull_request, workflow_dispatch]
+permissions: { contents: read }
+env: { SDK: 1.4.370.0 }
+jobs:
+  linux:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { arch: x64, runner: ubuntu-24.04, flags: "" }
+          - { arch: x86, runner: ubuntu-24.04, flags: "-DCMAKE_C_FLAGS=-m32 -DCMAKE_CXX_FLAGS=-m32 -DSDL_UNIX_CONSOLE_BUILD=ON" }   # no window support: build check only
+    runs-on: ${{ matrix.runner }}
+    name: linux-${{ matrix.arch }}
+    steps:
+      - uses: actions/checkout@v4
+      - name: Packages
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y ninja-build g++-14 mesa-vulkan-drivers libwayland-dev libxkbcommon-dev wayland-protocols libegl-dev libx11-dev libxext-dev libxrandr-dev libxcursor-dev libxi-dev libxfixes-dev libxss-dev libxtst-dev
+          if [ "${{ matrix.arch }}" = x86 ]; then sudo apt-get install -y g++-14-multilib; fi
+      - name: Vulkan SDK (shader tools)
+        run: |
+          curl -sSfL -o "$RUNNER_TEMP/sdk.tar.xz" https://sdk.lunarg.com/sdk/download/$SDK/linux/vulkansdk-linux-x86_64-$SDK.tar.xz
+          tar -xf "$RUNNER_TEMP/sdk.tar.xz" -C "$RUNNER_TEMP"
+          echo "VULKAN_SDK=$RUNNER_TEMP/$SDK/x86_64" >> "$GITHUB_ENV"
+      - run: cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Release -DSPACEPIXEL_FETCH_DEPS=ON -DCMAKE_C_COMPILER=gcc-14 -DCMAKE_CXX_COMPILER=g++-14 ${{ matrix.flags }}
+      - run: cmake --build build
+      - run: cd build && ./runner_test
+  windows:
+    strategy:
+      fail-fast: false
+      matrix:
+        include: [{ arch: x64, platform: x64 }, { arch: x86, platform: Win32 }, { arch: arm64, platform: ARM64 }]
+    runs-on: windows-2022
+    name: windows-${{ matrix.arch }}
+    steps:
+      - uses: actions/checkout@v4
+      - name: Vulkan SDK (shader tools)
+        shell: pwsh
+        run: |
+          curl.exe -sSfL -o "$env:RUNNER_TEMP\sdk.exe" "https://sdk.lunarg.com/sdk/download/$env:SDK/windows/vulkansdk-windows-X64-$env:SDK.exe"
+          Start-Process -Wait "$env:RUNNER_TEMP\sdk.exe" -ArgumentList "--root C:\VulkanSDK --accept-licenses --default-answer --confirm-command install"
+          "VULKAN_SDK=C:\VulkanSDK" >> $env:GITHUB_ENV
+      - run: cmake -S . -B build -A ${{ matrix.platform }} -DSPACEPIXEL_FETCH_DEPS=ON
+      - run: cmake --build build --config Release --parallel
+      - if: matrix.arch != 'arm64'
+        run: cd build; .\Release\runner_test.exe
+      - uses: actions/upload-artifact@v4
+        with: { name: spacepixel-windows-${{ matrix.arch }}, path: build/Release/spacepixel.exe }

@@ -39,12 +39,12 @@ static Heaps fillHeaps(Env& s) {
     auto hp = s.vk.propsOf<VkPhysicalDeviceDescriptorHeapPropertiesEXT>(VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_DESCRIPTOR_HEAP_PROPERTIES_EXT);
     Heaps h; h.img = alignUp(hp.imageDescriptorSize, hp.imageDescriptorAlignment); h.buf = alignUp(hp.bufferDescriptorSize, hp.bufferDescriptorAlignment); h.out = s.buf(16384);
     h.res = makeHeap(s, 16 * std::max(h.img, h.buf), hp.resourceHeapAlignment, hp.minResourceHeapReservedRange); h.smp = makeHeap(s, alignUp(hp.samplerDescriptorSize, hp.samplerDescriptorAlignment), hp.samplerHeapAlignment, hp.minSamplerHeapReservedRange);
-    VkDeviceAddressRangeEXT ar{h.out.addr, h.out.size}; VkResourceDescriptorInfoEXT ri{VK_STRUCTURE_TYPE_RESOURCE_DESCRIPTOR_INFO_EXT, nullptr, VK_DESCRIPTOR_TYPE_STORAGE_BUFFER}; ri.data.pAddressRange = &ar; VkHostAddressRangeEXT to{h.res.cpu, hp.bufferDescriptorSize}; VK(vkWriteResourceDescriptorsEXT(s.dev, 1, &ri, &to));
+    VkDeviceAddressRangeEXT ar{h.out.addr, h.out.size}; VkResourceDescriptorInfoEXT ri{VK_STRUCTURE_TYPE_RESOURCE_DESCRIPTOR_INFO_EXT, nullptr, VK_DESCRIPTOR_TYPE_STORAGE_BUFFER}; ri.data.pAddressRange = &ar; VkHostAddressRangeEXT to{h.res.cpu, (size_t)hp.bufferDescriptorSize}; VK(vkWriteResourceDescriptorsEXT(s.dev, 1, &ri, &to));
     for (uint32_t k = 0; k < 8; k++) {
         auto i = dot(s, colour(k)); VkImageViewCreateInfo vi{VK_STRUCTURE_TYPE_IMAGE_VIEW_CREATE_INFO, nullptr, 0, i.i, VK_IMAGE_VIEW_TYPE_2D, i.d.f, {}, i.range()}; VkImageDescriptorInfoEXT ii{VK_STRUCTURE_TYPE_IMAGE_DESCRIPTOR_INFO_EXT, nullptr, &vi, VK_IMAGE_LAYOUT_GENERAL};
-        ri.type = VK_DESCRIPTOR_TYPE_SAMPLED_IMAGE; ri.data.pImage = &ii; to = {h.res.cpu + (8 + k) * h.img, hp.imageDescriptorSize}; VK(vkWriteResourceDescriptorsEXT(s.dev, 1, &ri, &to));
+        ri.type = VK_DESCRIPTOR_TYPE_SAMPLED_IMAGE; ri.data.pImage = &ii; to = {h.res.cpu + (8 + k) * h.img, (size_t)hp.imageDescriptorSize}; VK(vkWriteResourceDescriptorsEXT(s.dev, 1, &ri, &to));
     }
-    VkSamplerCreateInfo si{VK_STRUCTURE_TYPE_SAMPLER_CREATE_INFO}; si.addressModeU = si.addressModeV = si.addressModeW = VK_SAMPLER_ADDRESS_MODE_CLAMP_TO_EDGE; to = {h.smp.cpu, hp.samplerDescriptorSize}; VK(vkWriteSamplerDescriptorsEXT(s.dev, 1, &si, &to)); return h;
+    VkSamplerCreateInfo si{VK_STRUCTURE_TYPE_SAMPLER_CREATE_INFO}; si.addressModeU = si.addressModeV = si.addressModeW = VK_SAMPLER_ADDRESS_MODE_CLAMP_TO_EDGE; to = {h.smp.cpu, (size_t)hp.samplerDescriptorSize}; VK(vkWriteSamplerDescriptorsEXT(s.dev, 1, &si, &to)); return h;
 }
 static void heapTest(Env& e, const Heaps& h, VkPipeline p, bool direct) {
     auto out = e.out();

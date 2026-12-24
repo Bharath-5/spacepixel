@@ -2,7 +2,7 @@
 Every shader gets the shared push-constant block; #extension lines are hoisted above it."""
 import subprocess, sys, pathlib, struct
 from concurrent.futures import ThreadPoolExecutor
-glslc, gen, files = sys.argv[1], pathlib.Path(sys.argv[2]), sys.argv[3:]
+glslc, spirv_as, spirv_val, gen, files = *sys.argv[1:4], pathlib.Path(sys.argv[4]), sys.argv[5:]
 PRE = """layout(push_constant,std430) uniform PC{float t,x,y,z; uint a,b,c,d; vec4 v; uvec2 p0,p1,p2,p3;} pc;
 uint pack(vec4 c){return packUnorm4x8(c);}
 uint pat(uint i){uint x=i&63u,y=i>>6,k=uint(pc.t*60);return 0xff000000u|((x*4+k)&255u)|(((y*4)&255u)<<8)|((((x^y)*4+k)&255u)<<16);}
@@ -26,9 +26,9 @@ def build(item):
     text = '\n'.join(lines) + '\n' if asm else '\n'.join(['#version 460'] + ext + ([] if '#define NO_PRELUDE' in body else [PRE]) + body) + '\n'
     if not (out.exists() and src.exists() and src.read_text() == text):
         src.write_text(text); out.unlink(missing_ok=True)
-        cmd = ['spirv-as', '--target-env', 'vulkan1.3', str(src), '-o', str(out)] if asm else [glslc, '--target-env=vulkan1.3', '-O0', str(src), '-o', str(out)]
+        cmd = [spirv_as, '--target-env', 'vulkan1.3', str(src), '-o', str(out)] if asm else [glslc, '--target-env=vulkan1.3', '-O0', str(src), '-o', str(out)]
         r = subprocess.run(cmd, capture_output=True, text=True)
-        if asm and not r.returncode: r = subprocess.run(['spirv-val', '--target-env', 'vulkan1.3', str(out)], capture_output=True, text=True)
+        if asm and not r.returncode: r = subprocess.run([spirv_val, '--target-env', 'vulkan1.3', str(out)], capture_output=True, text=True)
         if r.returncode: out.unlink(missing_ok=True)
         if r.returncode: return name, None, r.stderr
     return name, out.read_bytes(), ''
