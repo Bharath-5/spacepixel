@@ -47,4 +47,6 @@ jobs:
       - if: matrix.arch != 'arm64'
         run: cd build; .\Release\runner_test.exe
       - uses: actions/upload-artifact@v4
-        with: { name: spacepixel-windows-${{ matrix.arch }}, path: build/Release/spacepixel.exe }
+        with:
+          name: spacepixel-windows-${{ matrix.arch }}
+          path: build/Release/spacepixel.exe
