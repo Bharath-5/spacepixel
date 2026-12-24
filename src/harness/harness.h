@@ -23,6 +23,7 @@ public:
     void store(Record&) const;
     size_t size() const { return dt_.size(); }
 };
+std::string msText(double ms);   // "-" if negative, meaning not measured
 struct RunResult {
     std::vector<Record> rec; Coverage cov;
     std::string device, api, gameHash, fatal;    // fatal: why the run stopped, if it could not continue

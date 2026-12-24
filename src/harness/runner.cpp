@@ -35,7 +35,7 @@ int Runner::run() {
     res_.capped = be_ && !be_->uncapped(); fillTotals();
     rep_->finish(res_);
     int rc = res_.count(Status::NotRun) ? kIncomplete : kOk;
-    for (auto& r : res_.rec) if (r.status == Status::Fail && r.info.id != opt_.allowFail) rc = kTestFailed;
+    for (auto& r : res_.rec) if (r.status == Status::Fail && ("," + opt_.allowFail + ",").find("," + r.info.id + ",") == std::string::npos) rc = kTestFailed;
     if (!res_.fatal.empty()) rc = kError;
     exit_ = rc;
     be_.reset(); dog_.reset();                   // the watchdog also covers shutting the device down
@@ -143,7 +143,7 @@ void Runner::finish(Status s, const std::string& d) {
     int code = s == Status::Pass ? 1 : s == Status::Fail ? 2 : 3;
     hud_.cells[(size_t)cur_] = (uint8_t)code; hud_.status = statusName(s); game_.featureEnd(code);
     std::string tail = d.empty() ? "" : " - " + d;
-    if (r.frames) rep_->line("[%3d/%zu] %-7s %-24s %.1f FPS, 1%% low %.1f, GPU %.2f ms (%d frames)%s", cur_ + 1, order_.size(), statusName(s), r.info.id.c_str(), r.fps, r.low1, r.gpuMs, r.frames, tail.c_str());
+    if (r.frames) rep_->line("[%3d/%zu] %-7s %-24s %.1f FPS, 1%% low %.1f, GPU %s ms (%d frames)%s", cur_ + 1, order_.size(), statusName(s), r.info.id.c_str(), r.fps, r.low1, msText(r.gpuMs).c_str(), r.frames, tail.c_str());
     else rep_->line("[%3d/%zu] %-7s %-24s%s", cur_ + 1, order_.size(), statusName(s), r.info.id.c_str(), tail.c_str());
 }
 bool Runner::attempt(const std::function<void()>& fn) {

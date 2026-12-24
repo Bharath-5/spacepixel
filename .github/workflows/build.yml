@@ -17,7 +17,7 @@ jobs:
       - name: Packages
         run: |
           sudo apt-get update
-          sudo apt-get install -y ninja-build g++-14 mesa-vulkan-drivers libwayland-dev libxkbcommon-dev wayland-protocols libegl-dev libx11-dev libxext-dev libxrandr-dev libxcursor-dev libxi-dev libxfixes-dev libxss-dev libxtst-dev
+          sudo apt-get install -y ninja-build g++-14 pocl-opencl-icd mesa-vulkan-drivers libwayland-dev libxkbcommon-dev wayland-protocols libegl-dev libx11-dev libxext-dev libxrandr-dev libxcursor-dev libxi-dev libxfixes-dev libxss-dev libxtst-dev
           if [ "${{ matrix.arch }}" = x86 ]; then sudo apt-get install -y g++-14-multilib; fi
       - name: Vulkan SDK (shader tools)
         run: |
@@ -27,6 +27,10 @@ jobs:
       - run: cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Release -DSPACEPIXEL_FETCH_DEPS=ON -DCMAKE_C_COMPILER=gcc-14 -DCMAKE_CXX_COMPILER=g++-14 ${{ matrix.flags }}
       - run: cmake --build build
       - run: cd build && ./runner_test
+      - name: OpenCL tests on PoCL (for information, the packaged PoCL is an old version)
+        if: matrix.arch == 'x64'
+        continue-on-error: true
+        run: ./build/spacepixel --api opencl --device cpu --headless --tests-only --window-ticks 2
   windows:
     strategy:
       fail-fast: false

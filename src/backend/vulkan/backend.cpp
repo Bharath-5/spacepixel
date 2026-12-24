@@ -13,12 +13,12 @@ Tests collectTests() { auto s = Suite::all(); std::sort(s.begin(), s.end(), [](a
 
 class VulkanBackend final : public Backend {
     // Destroyed bottom-up: stress threads, swapchain, test, renderer, device.
-    Tests defs; Vk vk; std::unique_ptr<Env> base, env; std::unique_ptr<Swapchain> swap; std::unique_ptr<Stress> load; std::vector<TestInfo> infos; int cur = -1;
+    const Tests defs; Vk vk; std::unique_ptr<Env> base, env; std::unique_ptr<Swapchain> swap; std::unique_ptr<Stress> load; std::vector<TestInfo> infos; int cur = -1;
     Img scene, depth, effect; VkSampler smp{};
-    struct Frame { VkCommandBuffer c{}; VkFence f{}; VkSemaphore acq{}; Buf spr, cube, uni; Set set; bool pending = false; } fr[kFrames];
+    struct Frame { VkCommandBuffer c{}; VkFence f{}; VkSemaphore acq{}; Buf spr, cube, uni, pic; Set set; bool pending = false; } fr[kFrames];
     VkQueryPool qp{}; uint32_t fi = 0;
     VkPipeline pBg{}, pCube{}, pSpr{};
-    std::string name;
+    std::string name; std::vector<uint32_t> picture;   // shown while no Vulkan test is active; empty: none
 
     void drawScene(VkCommandBuffer c, Frame& f, const DrawList& d) {
         uint32_t ns = std::min<uint32_t>(kMaxSpr, d.sprites.size()), nc = std::min<uint32_t>(kMaxCube, d.cubes.size());
@@ -38,7 +38,7 @@ class VulkanBackend final : public Backend {
         Env::bar(c);
     }
 public:
-    VulkanBackend(const Options& o, void* win) : defs(collectTests()), vk(o, win, defs) {
+    VulkanBackend(const Options& o, void* win, Tests t) : defs(std::move(t)), vk(o, win, defs) {
         base = std::make_unique<Env>(vk); Env& e = *base;
         for (auto& d : defs) infos.push_back({d.id, d.name, d.sector});
         scene = e.img({.w = kW, .h = kH}); depth = e.img({.f = VK_FORMAT_D32_SFLOAT, .w = kW, .h = kH}); effect = e.img(); smp = e.sampler(VK_FILTER_LINEAR);
@@ -46,7 +46,7 @@ public:
         for (auto& f : fr) {
             f.c = e.cmd(); VkFenceCreateInfo ci{VK_STRUCTURE_TYPE_FENCE_CREATE_INFO}; VK(vkCreateFence(vk.dev, &ci, nullptr, &f.f)); e.defer([d = vk.dev, x = f.f] { vkDestroyFence(d, x, nullptr); });
             VkSemaphoreCreateInfo sc{VK_STRUCTURE_TYPE_SEMAPHORE_CREATE_INFO}; VK(vkCreateSemaphore(vk.dev, &sc, nullptr, &f.acq)); e.defer([d = vk.dev, x = f.acq] { vkDestroySemaphore(d, x, nullptr); });
-            f.spr = e.buf(kMaxSpr * sizeof(Sprite)); f.cube = e.buf(kMaxCube * sizeof(Cube)); f.uni = e.buf(sizeof(Uniform));
+            f.spr = e.buf(kMaxSpr * sizeof(Sprite)); f.cube = e.buf(kMaxCube * sizeof(Cube)); f.uni = e.buf(sizeof(Uniform)); f.pic = e.buf(16384);
             f.set = e.set({sb(0, f.spr), sb(1, f.cube), ub(2, f.uni), tx(3, effect, smp)});
         }
         auto pl = fr[0].set.pl;
@@ -109,6 +109,7 @@ public:
         VkCommandBufferBeginInfo b{VK_STRUCTURE_TYPE_COMMAND_BUFFER_BEGIN_INFO, nullptr, VK_COMMAND_BUFFER_USAGE_ONE_TIME_SUBMIT_BIT}; VK(vkBeginCommandBuffer(f.c, &b));
         vkCmdResetQueryPool(f.c, qp, fi * 2, 2); vkCmdWriteTimestamp(f.c, VK_PIPELINE_STAGE_TOP_OF_PIPE_BIT, qp, fi * 2); Env::bar(f.c);
         if (env) { if (env->frame) env->frame(f.c, d.time); Env::bar(f.c); showEffect(f.c); }
+        else if (!picture.empty()) { std::memcpy(f.pic.map, picture.data(), 16384); VkBufferImageCopy r{0, 0, 0, {1, 0, 0, 1}, {}, {64, 64, 1}}; vkCmdCopyBufferToImage(f.c, f.pic.b, effect.i, VK_IMAGE_LAYOUT_GENERAL, 1, &r); Env::bar(f.c); }
         drawScene(f.c, f, d); Env::bar(f.c);
         if (present) swap->blit(f.c, idx);
         vkCmdWriteTimestamp(f.c, VK_PIPELINE_STAGE_BOTTOM_OF_PIPE_BIT, qp, fi * 2 + 1); VK(vkEndCommandBuffer(f.c));
@@ -123,9 +124,27 @@ public:
     }
     StressState stress() const override { return load ? load->state() : StressState{}; }
     void stressStop() override { if (load) load->stop(); }
+    void show(const uint32_t* rgba) { if (rgba) picture.assign(rgba, rgba + 4096); else picture.assign(4096, 0xff331a0d); }
     Coverage coverage() override { return buildCoverage(vk, defs); }
 private:
     bool started[kFrames] = {};
 };
 }
-void registerVulkanBackend(BackendRegistry& r) { r.add("vulkan", [](const Options& o, void* w) -> std::unique_ptr<Backend> { return std::make_unique<VulkanBackend>(o, w); }); }
+void registerVulkanBackend(BackendRegistry& r) { r.add("vulkan", [](const Options& o, void* w) -> std::unique_ptr<Backend> { return std::make_unique<VulkanBackend>(o, w, collectTests()); }); }
+
+// The same backend without tests, behind the smaller interface.
+namespace {
+class VulkanRenderer final : public Renderer {
+    VulkanBackend b_;
+public:
+    VulkanRenderer(const Options& o, void* win) : b_(o, win, {}) { b_.show(nullptr); }
+    bool uncapped() const override { return b_.uncapped(); }
+    double render(const DrawList& d) override { return b_.render(d); }
+    void resized() override { b_.resized(); }
+    void screenshot(const std::string& p) override { b_.screenshot(p); }
+    void show(const uint32_t* rgba) override { b_.show(rgba); }
+};
+}
+std::unique_ptr<Renderer> createVulkanRenderer(const Options& o, void* win) {
+    Options r = o; r.device = r.injectFail = r.injectLost = r.injectHang = ""; return std::make_unique<VulkanRenderer>(r, win);   // those options are meant for the API under test
+}

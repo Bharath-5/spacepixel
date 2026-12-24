@@ -1,0 +1,33 @@
+; kernel void k(global uint* o) { o[i] = 0xff000000 | (i * 1027 + 5); }   1027 is specialization constant 7
+OpCapability Addresses
+OpCapability Kernel
+OpCapability Int64
+OpMemoryModel Physical64 OpenCL
+OpEntryPoint Kernel %main "k" %gid
+OpDecorate %gid BuiltIn GlobalInvocationId
+OpDecorate %gid Constant
+OpDecorate %mul SpecId 7
+%void = OpTypeVoid
+%uint = OpTypeInt 32 0
+%ulong = OpTypeInt 64 0
+%v3 = OpTypeVector %ulong 3
+%pin = OpTypePointer Input %v3
+%pglobal = OpTypePointer CrossWorkgroup %uint
+%fn = OpTypeFunction %void %pglobal
+%gid = OpVariable %pin Input
+%mul = OpSpecConstant %uint 1027
+%five = OpConstant %uint 5
+%alpha = OpConstant %uint 0xff000000
+%main = OpFunction %void None %fn
+%o = OpFunctionParameter %pglobal
+%entry = OpLabel
+%ids = OpLoad %v3 %gid
+%i = OpCompositeExtract %ulong %ids 0
+%i32 = OpUConvert %uint %i
+%m = OpIMul %uint %i32 %mul
+%a = OpIAdd %uint %m %five
+%r = OpBitwiseOr %uint %a %alpha
+%p = OpInBoundsPtrAccessChain %pglobal %o %i
+OpStore %p %r Aligned 4
+OpReturn
+OpFunctionEnd

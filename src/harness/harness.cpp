@@ -55,6 +55,7 @@ std::string jsonString(const std::string& s) {
 static std::string arr(const std::vector<std::string>& v) {
     std::string o = "["; for (size_t i = 0; i < v.size(); i++) o += (i ? "," : "") + jsonString(v[i]); return o + "]";
 }
+std::string msText(double v) { char b[32]; std::snprintf(b, sizeof b, "%.2f", v); return v < 0 ? "-" : b; }
 void SummarySink::print(std::FILE* f, const RunResult& r0, bool full) {
     int P = r0.count(Status::Pass), F = r0.count(Status::Fail), S = r0.count(Status::Skip), N = r0.count(Status::NotRun);
     auto p = [&](const char* fmt, auto... a) { if constexpr (sizeof...(a)) std::fprintf(f, fmt, a...); else std::fputs(fmt, f); };
@@ -65,7 +66,7 @@ void SummarySink::print(std::FILE* f, const RunResult& r0, bool full) {
     int sec = 0;
     for (auto& r : r0.rec) {
         if (r.info.sector != sec) { sec = r.info.sector; p("--- Sector %d: %s ---\n", sec, sectorInfo(sec).name); }
-        if (r.frames) p("%-38s %-8s %8.1f %8.1f %8.2f\n", r.info.name.c_str(), statusName(r.status), r.fps, r.low1, r.gpuMs);
+        if (r.frames) p("%-38s %-8s %8.1f %8.1f %8s\n", r.info.name.c_str(), statusName(r.status), r.fps, r.low1, msText(r.gpuMs).c_str());
         else p("%-38s %-8s %8s %8s %8s\n", r.info.name.c_str(), statusName(r.status), "-", "-", "-");
     }
     p("%s", "\nFPS is the whole scene's frame rate while the feature was active, not the feature's isolated cost.\n");
@@ -74,7 +75,7 @@ void SummarySink::print(std::FILE* f, const RunResult& r0, bool full) {
     if (F) { p("%s", "\nFailures:\n"); for (auto& r : r0.rec) if (r.status == Status::Fail) p("  %s: %s\n", r.info.id.c_str(), r.detail.c_str()); }
     if (S) { p("%s", "\nSkipped:\n"); for (auto& r : r0.rec) if (r.status == Status::Skip) p("  %s: %s\n", r.info.id.c_str(), r.detail.c_str()); }
     p("%s", "\nPer sector:\n");
-    for (int s = 1; s <= kSectorCount; s++) p("  Sector %d: %d pass, %d fail, %d skipped\n", s, r0.count(Status::Pass, s), r0.count(Status::Fail, s), r0.count(Status::Skip, s));
+    for (int s = 1; s <= kSectorCount; s++) if (std::any_of(r0.rec.begin(), r0.rec.end(), [&](auto& r) { return r.info.sector == s; })) p("  Sector %d: %d pass, %d fail, %d skipped\n", s, r0.count(Status::Pass, s), r0.count(Status::Fail, s), r0.count(Status::Skip, s));
     p("\nDriver-reported items no test covers: %zu feature bits, %zu extensions\n", r0.cov.uncoveredFeatures.size(), r0.cov.uncoveredExts.size());
     if (full) {
         for (auto& x : r0.cov.uncoveredFeatures) p("  feature   %s\n", x.c_str());

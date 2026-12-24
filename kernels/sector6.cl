@@ -1,0 +1,43 @@
+//@ sg_basic
+kernel void k(global uint* o) { uint i = get_global_id(0), n = get_sub_group_size(), l = get_sub_group_local_id(); uint f = sub_group_broadcast(i, 0); o[i] = sub_group_reduce_add(1u) == n && sub_group_scan_exclusive_add(1u) == l && l < n && sub_group_all(f == sub_group_reduce_min(f)) ? pat(i, 0) : 0; }
+//@ sg_ballot
+#pragma OPENCL EXTENSION cl_khr_subgroup_ballot : enable
+kernel void k(global uint* o) { uint i = get_global_id(0), n = get_sub_group_size(), l = get_sub_group_local_id(); uint4 a = sub_group_ballot(1), b = sub_group_ballot(l & 1); o[i] = sub_group_ballot_bit_count(a) == n && sub_group_ballot_bit_count(b) == n / 2 && sub_group_inverse_ballot(b) == (int)(l & 1) && sub_group_ballot_exclusive_scan(a) == l ? pat(i, 0) : 0; }
+//@ sg_shuffle
+#pragma OPENCL EXTENSION cl_khr_subgroup_shuffle : enable
+kernel void k(global uint* o) { uint i = get_global_id(0), n = get_sub_group_size(), l = get_sub_group_local_id(); uint v = l * 7 + 1; o[i] = sub_group_shuffle(v, n - 1 - l) == (n - 1 - l) * 7 + 1 && sub_group_shuffle_xor(v, 1u) == (l ^ 1) * 7 + 1 ? pat(i, 0) : 0; }
+//@ sg_relative
+#pragma OPENCL EXTENSION cl_khr_subgroup_shuffle_relative : enable
+kernel void k(global uint* o) { uint i = get_global_id(0), n = get_sub_group_size(), l = get_sub_group_local_id(); uint u = sub_group_shuffle_up(l, 1u), d = sub_group_shuffle_down(l, 1u); o[i] = (l == 0 || u == l - 1) && (l == n - 1 || d == l + 1) ? pat(i, 0) : 0; }
+//@ sg_non_uniform
+#pragma OPENCL EXTENSION cl_khr_subgroup_non_uniform_arithmetic : enable
+#pragma OPENCL EXTENSION cl_khr_subgroup_non_uniform_vote : enable
+kernel void k(global uint* o) { uint i = get_global_id(0), n = get_sub_group_size(), l = get_sub_group_local_id(), ok; if (l & 1) ok = sub_group_non_uniform_reduce_add(1u) == n / 2 && sub_group_non_uniform_all(l & 1); else ok = sub_group_non_uniform_reduce_max(l) == n - 2 && !sub_group_non_uniform_any(l & 1); o[i] = ok ? pat(i, 0) : 0; }
+//@ sg_clustered
+#pragma OPENCL EXTENSION cl_khr_subgroup_clustered_reduce : enable
+kernel void k(global uint* o) { uint i = get_global_id(0), l = get_sub_group_local_id(); o[i] = sub_group_clustered_reduce_add(l, 4) == (l & ~3u) * 4 + 6 ? pat(i, 0) : 0; }
+//@ sg_rotate
+#pragma OPENCL EXTENSION cl_khr_subgroup_rotate : enable
+kernel void k(global uint* o) { uint i = get_global_id(0), n = get_sub_group_size(), l = get_sub_group_local_id(); o[i] = sub_group_rotate(l, 3) == (l + 3) % n ? pat(i, 0) : 0; }
+//@ sg_types
+#pragma OPENCL EXTENSION cl_khr_subgroup_extended_types : enable
+kernel void k(global uint* o) { uint i = get_global_id(0), n = get_sub_group_size(); uchar a = sub_group_reduce_max((uchar)get_sub_group_local_id()); ushort4 b = sub_group_broadcast((ushort4)(get_sub_group_local_id(), 1, 2, 3), 1); o[i] = a == n - 1 && b.x == 1 && b.w == 3 ? pat(i, 0) : 0; }
+//@ sg_intel
+#pragma OPENCL EXTENSION cl_intel_subgroups : enable
+#pragma OPENCL EXTENSION cl_intel_required_subgroup_size : enable
+__attribute__((intel_reqd_sub_group_size(8))) kernel void k(global uint* o) { uint i = get_global_id(0), l = get_sub_group_local_id(); o[i] = get_sub_group_size() == 8 && intel_sub_group_shuffle(l * 3, 7 - l) == (7 - l) * 3 ? pat(i, 0) : 0; }
+//@ dot
+#pragma OPENCL EXTENSION cl_khr_integer_dot_product : enable
+kernel void k(global uint* o) { uint i = get_global_id(0), a = i * 2654435761u, b = i * 40503u + 77u; o[i] = dot_4x8packed_uu_uint(a, b) + (uint)dot_4x8packed_ss_int(a, b) * 7u + (dot_acc_sat_4x8packed_uu_uint(a, b, 0xffffffffu) == 0xffffffffu ? 1u : 0u); }
+//@ bits
+#pragma OPENCL EXTENSION cl_khr_extended_bit_ops : enable
+kernel void k(global uint* o) { uint i = get_global_id(0); o[i] = bit_reverse(i) ^ bitfield_insert(0u, i, 4, 8) ^ bitfield_extract_unsigned(i * 2654435761u, 5, 11) ^ (uint)bitfield_extract_signed(i, 0, 4); }
+//@ expect
+#pragma OPENCL EXTENSION cl_khr_expect_assume : enable
+kernel void k(global uint* o) { uint i = get_global_id(0); __builtin_assume(i < 4096); o[i] = __builtin_expect(i & 1, 1) ? pat(i, 0) : pat(i, 0) ^ 255; }
+//@ clock
+#pragma OPENCL EXTENSION cl_khr_kernel_clock : enable
+kernel void k(global uint* o) { uint i = get_global_id(0); ulong a = clock_read_device(); uint x = i; for (int j = 0; j < 200; j++) x = x * 1664525u + 1; ulong b = clock_read_device(); o[i] = a != 0 && b >= a && x != 1 ? pat(i, 0) : 0; }
+//@ float_atomics
+#pragma OPENCL EXTENSION cl_ext_float_atomics : enable
+kernel void k(global atomic_float* c) { float v = (float)(get_global_id(0) * 37 % 4096) - 100; atomic_fetch_min_explicit(&c[0], v, memory_order_relaxed, memory_scope_work_group); atomic_fetch_max_explicit(&c[1], v, memory_order_relaxed, memory_scope_work_group); }

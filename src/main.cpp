@@ -8,14 +8,16 @@
 #include <filesystem>
 
 void registerVulkanBackend(BackendRegistry&);
+std::unique_ptr<Renderer> createVulkanRenderer(const Options&, void* window);
+void registerOpenClBackend(BackendRegistry&, std::unique_ptr<Renderer> (*draw)(const Options&, void*));
 static volatile std::sig_atomic_t gStop = 0;
 
 static void usage() {
     std::printf("SpacePixel - a space shooter that validates graphics features as you play\n"
         "  --demo              play itself start to finish, print the summary and exit\n"
         "  --stability MIN     stress the GPU from several threads for MIN minutes and check every result\n"
-        "  --api NAME          graphics API (default vulkan)\n"
-        "  --device NAME       part of the name (e.g. nvidia, radeon), intel, lavapipe, or a device index\n"
+        "  --api NAME          vulkan (default) or opencl\n"
+        "  --device NAME       part of the name (e.g. nvidia, radeon), intel, lavapipe, cpu (OpenCL), or a device index\n"
         "  --headless          no window; implies --demo\n"
         "  --validate          enable validation layers; any error fails the active test\n"
         "  --sector N          only run sector N (1-%d)\n"
@@ -29,7 +31,7 @@ static void usage() {
         "  --out DIR           results root (default ./results)\n"
         "  --shots DIR         save a screenshot during every feature window\n"
         "  --record DIR        save 20 pictures per second of game time (for GIFs; FPS is not meaningful)\n"
-        "  --allow-fail ID     do not let this known failure change the exit code\n"
+        "  --allow-fail IDS    do not let these known failures (comma-separated) change the exit code\n"
         "  --inject-fail ID    corrupt a test's readbacks ('all' for every test) to prove it can fail\n"
         "  --inject-lost ID    simulate a lost device during a test\n"
         "  --inject-hang ID    make the GPU queue wait forever during a test\n"
@@ -93,7 +95,7 @@ int main(int argc, char** argv) {
     try {
         Options o; if (!parse(argc, argv, o)) return kOk;
         for (auto& d : {o.shots, o.record}) if (!d.empty()) std::filesystem::create_directories(d);
-        BackendRegistry reg; registerVulkanBackend(reg);
+        BackendRegistry reg; registerVulkanBackend(reg); registerOpenClBackend(reg, createVulkanRenderer);
         SdlHost host(o.headless);
         Runner::Factory make = [&](bool fresh) { if (fresh && host.window()) host.open(); return reg.create(o, host.window()); };
         if (o.stability > 0) { StabilityRunner st(o, make, host); int rc = st.run(); if (st.abandoned()) std::_Exit(rc); return rc; }

@@ -82,10 +82,19 @@ const struct Kind { const char *id, *name; std::unique_ptr<Job> (*create)(Env&, 
     {"churn", "Pipelines, images, buffers created and destroyed", make<ChurnJob>},
     {"sync", "Chained submissions across queues", make<SyncJob>},
 };
+class VkWorker final : public StressPool::Worker {
+    Vk& vk_; Env e_; std::unique_ptr<Env> compute_; std::vector<std::unique_ptr<Job>> jobs_;   // jobs go before the objects they use
+public:
+    VkWorker(Vk& vk, const Load& l, unsigned w) : vk_(vk), e_(vk, w & 1 ? vk.q2 : vk.q) {
+        if (w & 1 && vk.qc) compute_ = std::make_unique<Env>(vk, vk.qc, vk.cf);   // half the threads use the separate compute queue, if there is one
+        for (auto& k : kKinds) jobs_.push_back(k.create(compute_ && k.computeOnly ? *compute_ : e_, l));
+    }
+    void run(size_t k, uint32_t n) override { bool bad = vk_.opt.injectFail == "all" || vk_.opt.injectFail == kKinds[k].id; e_.inject = bad; if (compute_) compute_->inject = bad; jobs_[k]->run(n); }
+};
 template <class F> double ms(F f) { auto t = std::chrono::steady_clock::now(); f(); return std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - t).count(); }
 }
 
-Stress::Stress(Vk& vk) : vk_(vk), counts_(std::size(kKinds)) {
+Stress::Stress(Vk& vk) {
     {   // Scale the work to this GPU, then record the reference answers before anything runs in parallel.
         Env e(vk); ComputeJob c(e, load_); RenderJob r(e, load_); c.go(1, 1); r.draw(0, 1);
         while (load_.rounds < 8192 && ms([&] { c.go(1, load_.rounds); }) < kBatchMs) load_.rounds *= 2;
@@ -95,24 +104,6 @@ Stress::Stress(Vk& vk) : vk_(vk), counts_(std::size(kKinds)) {
             uint32_t covered = 0; load_.picture[k] = r.draw((uint32_t)k, load_.cubes, &covered); if (covered < kPic * kPic / 10) throw std::runtime_error("the stress scene is nearly empty");
         }
     }
-    unsigned n = std::clamp(std::thread::hardware_concurrency(), 4u, 8u);
-    try { for (unsigned i = 0; i < n; i++) threads_.emplace_back([this, i] { worker(i); }); } catch (...) { stop(); throw; }
-}
-void Stress::stop() { stop_ = true; for (auto& t : threads_) if (t.joinable()) t.join(); }
-void Stress::worker(unsigned w) {
-    auto die = [&](const std::exception& x, bool hung) { std::lock_guard g(m_); if (fatal_.empty()) { fatal_ = x.what(); hung_ = hung; } stop_ = true; };
-    try {
-        Env e(vk_, w & 1 ? vk_.q2 : vk_.q); std::unique_ptr<Env> ec; if (w & 1 && vk_.qc) ec = std::make_unique<Env>(vk_, vk_.qc, vk_.cf);
-        std::vector<std::unique_ptr<Job>> jobs; for (auto& k : kKinds) jobs.push_back(k.create(ec && k.computeOnly ? *ec : e, load_));   // half the threads use the separate compute queue, if there is one
-        for (uint32_t n = w; !stop_; n++) {              // each thread starts at a different job, so all kinds overlap
-            size_t k = n % jobs.size(); auto& c = counts_[k]; e.inject = vk_.opt.injectFail == "all" || vk_.opt.injectFail == kKinds[k].id; if (ec) ec->inject = e.inject;
-            try { jobs[k]->run(n); c.runs++; }
-            catch (DeviceLost&) { throw; }
-            catch (std::exception& x) { std::lock_guard g(m_); if (!c.failures++) c.error = x.what(); }
-        }
-    } catch (DeviceHung& x) { die(x, true); } catch (std::exception& x) { die(x, false); }
-}
-StressState Stress::state() const {
-    std::lock_guard g(m_); if (!fatal_.empty()) { if (hung_) throw DeviceHung(fatal_); throw DeviceLost(fatal_); }
-    StressState s; s.threads = (int)threads_.size(); for (size_t i = 0; i < counts_.size(); i++) s.jobs.push_back({kKinds[i].id, kKinds[i].name, counts_[i].runs, counts_[i].failures, counts_[i].error}); return s;
+    std::vector<StressPool::JobInfo> info; for (auto& k : kKinds) info.push_back({k.id, k.name});
+    pool_ = std::make_unique<StressPool>(std::move(info), [this, &vk](unsigned w) { return std::make_unique<VkWorker>(vk, load_, w); });
 }

@@ -51,6 +51,16 @@ struct Backend {
     virtual void stressStop() {}                 // waits for the threads; stress() stays readable
 };
 
+// Draws the game for APIs that cannot draw themselves, such as OpenCL.
+struct Renderer {
+    virtual ~Renderer() = default;
+    virtual bool uncapped() const = 0;
+    virtual double render(const DrawList&) = 0;
+    virtual void resized() = 0;
+    virtual void screenshot(const std::string& path) = 0;
+    virtual void show(const uint32_t* rgba) = 0;  // 64x64 pixels for the target core; null for a blank one
+};
+
 // Factory: maps an API name (--api) to a constructor. New APIs register here and nothing else changes.
 class BackendRegistry {
 public:

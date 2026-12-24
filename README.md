@@ -1,11 +1,12 @@
 # SpacePixel
 
-**A space shooter that tests your GPU.** Every target you shoot is a Vulkan feature being checked live on your
-graphics card. Play it yourself, let it play itself, or use it to stress a GPU for as long as you like.
+**A space shooter that tests your GPU.** Every target you shoot is a Vulkan or OpenCL feature being checked live
+on your graphics card. Play it yourself, let it play itself, or use it to stress a GPU for as long as you like.
 
 ![Gameplay](docs/images/gameplay.gif)
 
-- 263 feature tests in 12 sectors, from basic buffers to ray tracing, mesh shaders, matrix maths and full 3D scenes
+- 263 Vulkan tests in 12 sectors, from basic buffers to ray tracing, mesh shaders, matrix maths and full 3D scenes
+- 88 OpenCL tests in 6 sectors, from buffers and images to shared memory, SPIR-V kernels and subgroups
 - Vendor extensions from AMD, NVIDIA, Intel, Arm and Mesa, tested when your GPU offers them
 - Each result is read back from the GPU and compared with the expected value. "It didn't crash" is not a pass
 - Pass, fail and skip counts, with average FPS and GPU time for each feature
@@ -23,10 +24,11 @@ graphics card. Play it yourself, let it play itself, or use it to stress a GPU f
 spacepixel                   # play
 spacepixel --demo            # it plays itself, prints a summary and exits
 spacepixel --stability 5     # stress the GPU for 5 minutes
+spacepixel --api opencl      # the same game, testing OpenCL (works with the options above)
 ```
 On Linux the program is `./build/spacepixel`. With Visual Studio it is `build\Release\spacepixel.exe`.
 
-You need a GPU and driver with Vulkan 1.3 or newer.
+You need a GPU and driver with Vulkan 1.3 or newer. [OpenCL](#opencl) needs an OpenCL driver as well.
 
 ## Playing
 | Key | Action |
@@ -48,6 +50,8 @@ failed, amber skipped, dark still to come. Losing your ship costs score, but nev
 (The FPS shown in some of these pictures is low because every frame was being saved to disk.)
 
 ## Sectors
+These are the Vulkan sectors. The OpenCL ones are [listed below](#opencl).
+
 | Sector | What it tests | Tests |
 |---|---|---|
 | 1 Launch Bay | Memory, buffers, copies, synchronization, descriptors | 12 |
@@ -66,6 +70,36 @@ failed, amber skipped, dark still to come. Losing your ship costs score, but nev
 No GPU supports everything, so some tests are always skipped. If you have more than one GPU, a dedicated one is chosen
 first; use `--device` to pick another.
 
+## OpenCL
+`--api opencl` plays the same game, but the cores show OpenCL kernels. Vulkan still draws the game, because OpenCL
+cannot draw.
+
+| Sector | What it tests | Tests |
+|---|---|---|
+| 1 Launch Bay | Buffers, mapping, kernel arguments, building, linking and saving programs | 14 |
+| 2 Asteroid Belt | Images of every shape, samplers, formats, copies | 14 |
+| 3 Nebula | Work-groups, local memory, vectors, maths accuracy, atomics, half and double precision | 15 |
+| 4 Warp Gate | Events, callbacks, out-of-order queues, profiling, native kernels, sub-devices | 10 |
+| 5 Ion Storm | Shared virtual memory, C11 atomics, pipes, device-side queues, SPIR-V, specialization constants | 14 |
+| 6 Mothership | Subgroups, command buffers, semaphores, dot products and other extensions | 21 |
+
+A GPU is chosen before a CPU. `--device` takes part of a device's name, its number, or `cpu`; `--list` shows what your
+device supports. Install the driver for your device:
+
+| Device | Driver |
+|---|---|
+| NVIDIA, or AMD and Intel on Windows | Usually included in the normal graphics driver |
+| AMD, Intel or NVIDIA on Linux with Mesa | `opencl-mesa` on Arch, `mesa-opencl-icd` on Ubuntu. Set `RUSTICL_ENABLE`, see below |
+| Any CPU | [PoCL](https://portablecl.org): `pocl` on Arch, `pocl-opencl-icd` on Ubuntu |
+
+Mesa hides most GPUs from OpenCL until you name their driver: `iris` for Intel, `radeonsi` for AMD, `nouveau` for NVIDIA.
+```
+RUSTICL_ENABLE=iris spacepixel --api opencl --demo
+```
+Two things differ from Vulkan. The **GPU time** in reports is that of the kernels alone, not of the whole frame, and
+is left out (`-`) if the driver's clock proves wrong at the start. And
+`--validate` is not available, because it belongs to Vulkan.
+
 ## Stability mode
 `spacepixel --stability MINUTES` runs the game for that long while several threads (4 to 8, depending on your CPU)
 use the same Vulkan device at once. Fractions work too, such as `0.5`. The threads rotate through five jobs:
@@ -78,6 +112,9 @@ use the same Vulkan device at once. Fractions work too, such as `0.5`. The threa
 | churn | Pipelines, images, buffers and descriptors created and destroyed | Results from the new objects |
 | sync | Chained submissions, across two queues where available | Wrong order gives a wrong answer |
 
+With `--api opencl` the jobs are `compute`, `memory`, `churn`, `events` (commands on two queues) and `atomics` (counters
+shared by all work-items).
+
 The work per job is scaled to your GPU at the start. The report shows FPS and memory over time and ends in **STABLE**
 or **UNSTABLE**. It warns, without failing, if FPS drops by more than a quarter (often heat) or memory keeps growing.
 
@@ -85,13 +122,13 @@ This is a correctness and concurrency test under load. It isn't designed to reac
 power draw. Watch your temperatures on a machine with poor cooling, and press Esc to stop at any time.
 
 ## Results
-Each run creates `results/<time>-<device>/` with `run.log`, `summary.txt` and `results.json`. Normal runs also
+Each run creates `results/<time>-<device>/` (or `<time>-opencl-<device>`) with `run.log`, `summary.txt` and `results.json`. Normal runs also
 write `junit.xml` for CI tools.
 
 | Status | Meaning |
 |---|---|
 | PASS | The feature was used and its output was correct |
-| FAIL | Wrong output, a Vulkan error, a timeout, a lost device, or a validation error (with `--validate`) |
+| FAIL | Wrong output, an API error, a timeout, a lost device, or a validation error (with `--validate`) |
 | SKIPPED | Your driver lacks something the test needs; the reason is logged |
 | NOT RUN | The run was ended early |
 
@@ -108,6 +145,7 @@ write `junit.xml` for CI tools.
 ## Useful options
 | Option | Effect |
 |---|---|
+| `--api NAME` | `vulkan` (default) or `opencl` |
 | `--device NAME` | Choose a GPU by part of its name or its number; `lavapipe` is Mesa's CPU driver on Linux |
 | `--list` | List the tests and what your GPU supports |
 | `--sector N`, `--test ID` | Run one sector or one test |
@@ -120,15 +158,17 @@ write `junit.xml` for CI tools.
 
 # Build
 You need a C++20 compiler, CMake, Python 3 and the shader tools `glslc`, `spirv-as` and `spirv-val`. SDL3, glm, volk
-and the Vulkan headers are downloaded automatically if your system has no suitable version.
+and the Vulkan and OpenCL headers are downloaded automatically if your system has no suitable version.
 
 What has been checked so far:
 
 | Target | Status |
 |---|---|
-| Linux x64 | Built and tested on Intel graphics and on lavapipe |
+| Linux x64 | Built and tested on Intel graphics, on lavapipe (Vulkan) and on PoCL (OpenCL) |
 | Linux x86 | Builds in CI, not run on a GPU |
 | Windows x64, x86, ARM64 | Builds with Visual Studio (CI) and from Linux with llvm-mingw. **Not yet run on Windows** |
+
+The OpenCL library is not needed to build. It is loaded when you use `--api opencl`.
 
 If you run it on one of the unconfirmed targets, please open an issue with the result.
 
@@ -199,7 +239,8 @@ cmake --build build-win
 |---|---|
 | `Could not find GLSLC` | Install the Vulkan SDK and open a new terminal, or set `VULKAN_SDK` |
 | Many tests are skipped | Normal on older GPUs. Update your driver; the summary gives each reason |
-| `solid_rect` fails on lavapipe | A known driver problem, [explained below](#known-driver-issue) |
+| `no OpenCL device found` or `no OpenCL GPU found` | Install an [OpenCL driver](#opencl). With Mesa, also set `RUSTICL_ENABLE` |
+| `solid_rect` fails on lavapipe, `profiling` on Mesa OpenCL, or `subgroup_ballot` and `suggested_size` on PoCL | Known driver problems, [explained below](#known-driver-issues) |
 
 ---
 
@@ -215,7 +256,8 @@ main.cpp ── Runner (normal run) or StabilityRunner (--stability)
               ├── Game      simulation, autopilot, HUD → DrawList (sprites and 3D cubes)
               ├── Report    run.log and one file per format
               └── Backend   draws the DrawList, runs tests, provides stress load
-                    └── Vulkan: context, swapchain, renderer, Env, tests, stress
+                    ├── Vulkan: context, swapchain, renderer, Env, tests, stress
+                    └── OpenCL: context, Env, tests, stress; draws through the Vulkan renderer
 ```
 | Path | Contents |
 |---|---|
@@ -223,8 +265,10 @@ main.cpp ── Runner (normal run) or StabilityRunner (--stability)
 | `src/harness` | `runner` (order, phases, recovery, watchdog), `stability`, FPS statistics, reports. No graphics API |
 | `src/backend/backend.h` | The interface a new graphics API implements, and its registry |
 | `src/backend/vulkan` | `context` (device), `swapchain`, `backend` (renderer), `env` (what a test may use), `stress`, `tests/` |
+| `src/backend/opencl` | `context` (loading, device choice), `env`, `stress`, `tests/`. Drawing goes through the small `Renderer` interface |
 | `src/platform.*` | The few operating system differences |
 | `shaders/*.glsl` | Shader bundles, split at `//@ name.stage` and compiled at build time. `.spvasm` sections are SPIR-V |
+| `kernels/*.cl` | OpenCL C, split at `//@ name`, built by the driver at run time. `.spvasm` files are assembled at build time |
 | `tests/runner_test.cpp` | Runner and stability checks with a scripted backend; needs no GPU |
 
 All progress is counted in 60 Hz ticks, so a seed gives the same game at any frame rate. Compare the "Game hash" line of
@@ -251,18 +295,31 @@ T.push_back({3, "my_test", "MY FEATURE", {"shaderInt64"}, {}, [](Env& e) {
 - Use `e.step` instead of `e.frame` for tests that submit their own work.
 - Read results only through `Env` (`px`, `data`, `grid`, `obs`), so that `--inject-fail` can corrupt them.
 
-**A sector:** add a row to `sectors.h` and a `tests/*.cpp` file with `SUITE(N) { ... }`.
+**An OpenCL test:** the same idea, with a kernel called `k` in `kernels/*.cl`:
+```cpp
+T.push_back({3, "my_test", "MY FEATURE", {"cl_khr_fp16"}, {}, [](Env& e) {
+    auto out = e.out();
+    auto k = e.args(e.kernel("my_kernel"), out);                       // the section "//@ my_kernel"
+    e.frame = [=, &e](float) { e.go(k, {4096}); };                     // enqueued in every game frame
+    e.check = [=, &e] { e.grid(out, pat, "my result"); };
+}});
+```
+Needs can be extensions, `__opencl_c_*` features, versions (`cl:2.1`) or the words listed in `Cl::missing`.
 
-**A stress job:** add a `Job` in `stress.cpp` and list it in `kKinds`. Submit through `vk.submit`, which locks the queue.
+**A sector:** add a row to `sectors.h` and a `tests/*.cpp` file with `SUITE(N) { ... }` (`OCL_SUITE` for OpenCL).
 
-**A graphics API:** implement `Backend` and add one `register...Backend(registry)` call in `main.cpp`. The stress
-methods are optional.
+**A stress job:** add it to the backend's `stress.cpp`; the threads are shared code in `src/harness/stress_pool`. In Vulkan,
+submit through `vk.submit`, which locks the queue.
+
+**An API:** implement `Backend` and add one `register...Backend(registry)` call in `main.cpp`. The stress methods are
+optional. An API that cannot draw takes a `Renderer`, as `src/backend/opencl/backend.cpp` does, and hands it a 64x64
+picture for the core.
 
 **A report format:** add a `ReportSink` and list it in the `Report` constructor.
 
 ## Testing your changes
 ```
-ctest --test-dir build -j2                                         # no GPU needed: runner logic, and everything on lavapipe
+ctest --test-dir build -j2                                         # no GPU needed: runner logic, and everything on lavapipe and PoCL
 ./build/spacepixel --headless --tests-only --window-ticks 3 --validate    # quick check on your GPU
 ./build/spacepixel --headless --tests-only --inject-fail all              # every test that runs must FAIL
 cmake -S . -B build-asan -G Ninja -DSPACEPIXEL_SANITIZE=ON -DCMAKE_BUILD_TYPE=Debug   # memory errors and leaks
@@ -274,10 +331,21 @@ cmake -S . -B build-asan -G Ninja -DSPACEPIXEL_SANITIZE=ON -DCMAKE_BUILD_TYPE=De
 - `--record DIR` saves pictures at 20 per second of game time. The GIFs here were made from those with `ffmpeg`. A minute
   of game time takes about 3.3 GB.
 
-## Known driver issue
+## Known driver issues
+These tests are left failing on purpose.
+
 `solid_rect` fails on lavapipe (Mesa 26.3.3). A solid rectangle whose corner starts at or past the centre
 of an RGBA8 target is written as zeros. `LP_PERF=no_rast_linear` makes it pass, which points to
-llvmpipe's linear rasterizer. It is left failing on purpose.
+llvmpipe's linear rasterizer.
+
+`profiling` fails on Mesa's OpenCL driver (26.3.3, Intel HD 530). It reports about 0.001 ms for kernels that take
+hundreds of milliseconds. GPU times are therefore left out of OpenCL reports there.
+
+`subgroup_ballot` fails on PoCL 7.2 (CPU). The driver reports `cl_khr_subgroup_ballot`, but its kernel library lacks
+`sub_group_ballot_bit_count`, `sub_group_inverse_ballot` and `sub_group_ballot_exclusive_scan`.
+
+`suggested_size` fails on PoCL 7.2 (CPU). `clGetKernelSuggestedLocalWorkSizeKHR` always writes three values, even for a
+one-dimensional range, and so overwrites the caller's memory. The test gives it spare room and checks it.
 
 ## Tests that have never run
 Neither development driver (Intel HD 530, lavapipe) supports what these need. They compile, but expect that some may need a
@@ -294,6 +362,9 @@ issue with the `summary.txt`.
 
 `async_compute` has only run on Intel with Mesa's debug setting `ANV_QUEUE_OVERRIDE=gc=1,c=1`.
 
+OpenCL tests that have never run: `non_uniform_groups`, `pipes` and `device_queue`. Everything else has passed on Mesa
+(Intel HD 530) or PoCL, except `subgroup_ballot`, which has passed on Mesa.
+
 ## Coverage
 Compared by name with the Vulkan 1.4.370 registry. "Covered" means used by at least one test, not every variation.
 
@@ -306,8 +377,19 @@ Compared by name with the Vulkan 1.4.370 registry. "Covered" means used by at le
 | Vulkan Video | 0 of 16 |
 
 `summary.txt` also lists every feature and extension your driver reports that no test uses. Not included: Vulkan Video,
-memory decompression, maintenance 12, most vendor extensions, and other graphics APIs (DirectX 11 and 12, DXR, OpenCL).
+memory decompression, maintenance 12, most vendor extensions, and
+DirectX 11, 12 and DXR.
 `hdr_metadata` can only check that presenting still works, because the metadata cannot be read back.
+
+For OpenCL, compared with the headers of 2026.05.29:
+
+| Area | Covered |
+|---|---|
+| Core 1.0 to 3.0 functions | 74 of 115 (most of the others are deprecated, reference counting, or simple queries) |
+| `cl_khr` and `cl_ext` extensions | 32 of 77 |
+| Vendor extensions | 2 of 49 |
+
+Not included: sharing memory directly with Vulkan or other APIs, and tensors.
 
 ---
 

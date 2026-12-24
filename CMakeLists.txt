@@ -35,14 +35,26 @@ add_custom_command(OUTPUT ${GEN}/features_gen.inc
   DEPENDS ${VK_XML} ${CMAKE_SOURCE_DIR}/tools/gen_features.py VERBATIM)
 
 # API-neutral code: deliberately has no Vulkan include path or library.
-add_library(core STATIC src/game/game.cpp src/harness/harness.cpp src/harness/runner.cpp src/harness/stability.cpp src/platform.cpp)
+add_library(core STATIC src/game/game.cpp src/harness/harness.cpp src/harness/runner.cpp src/harness/stability.cpp src/harness/stress_pool.cpp src/platform.cpp)
 target_include_directories(core PUBLIC src)
 target_link_libraries(core PUBLIC glm::glm Threads::Threads)
+
+# OpenCL: only headers are needed to build, the library is loaded at run time.
+file(GLOB KERNELS CONFIGURE_DEPENDS ${CMAKE_SOURCE_DIR}/kernels/*.cl ${CMAKE_SOURCE_DIR}/kernels/*.spvasm)
+add_custom_command(OUTPUT ${GEN}/kernels_gen.cpp
+  COMMAND Python3::Interpreter ${CMAKE_SOURCE_DIR}/tools/embed_kernels.py ${SPIRV_AS} ${SPIRV_VAL} ${GEN}/kernels_gen.cpp ${KERNELS}
+  DEPENDS ${KERNELS} ${CMAKE_SOURCE_DIR}/tools/embed_kernels.py VERBATIM)
+file(GLOB CLSRC CONFIGURE_DEPENDS src/backend/opencl/*.cpp src/backend/opencl/tests/*.cpp)
+add_library(opencl_backend OBJECT ${CLSRC} ${GEN}/kernels_gen.cpp)   # objects, so that self-registering suites are not dropped
+target_link_libraries(opencl_backend PRIVATE core SDL3::SDL3 OpenCL::Headers)
+if(NOT MSVC)
+  target_compile_options(opencl_backend PRIVATE -O1 -Wno-misleading-indentation)
+endif()
 
 file(GLOB VKSRC CONFIGURE_DEPENDS src/backend/vulkan/*.cpp src/backend/vulkan/tests/*.cpp)
 add_executable(spacepixel src/main.cpp ${VKSRC} ${GEN}/shaders_gen.cpp ${GEN}/features_gen.inc)
 target_include_directories(spacepixel PRIVATE src ${GEN})
-target_link_libraries(spacepixel PRIVATE core SDL3::SDL3 volk::volk ${CMAKE_DL_LIBS})
+target_link_libraries(spacepixel PRIVATE core SDL3::SDL3 volk::volk ${CMAKE_DL_LIBS} opencl_backend)
 target_precompile_headers(spacepixel PRIVATE src/backend/vulkan/vk.h)
 set_source_files_properties(${GEN}/shaders_gen.cpp src/main.cpp PROPERTIES SKIP_PRECOMPILE_HEADERS ON)
 # Backend code is CPU-side setup and recording; one -O1 for all of it keeps rebuilds quick and the PCH valid.
@@ -69,4 +81,11 @@ if(BUILD_TESTING)
   endforeach()
   add_test(NAME lavapipe_stability COMMAND spacepixel --device lavapipe --headless --stability 0.15 --out ${CMAKE_BINARY_DIR}/test-results ${VALIDATE})
   set_tests_properties(lavapipe_stability PROPERTIES FAIL_REGULAR_EXPRESSION "VALIDATION: ;Sanitizer")
+  # The same for OpenCL, on PoCL's CPU driver. The two allowed failures are PoCL bugs, see README.
+  find_file(POCL_ICD pocl.icd PATHS /etc/OpenCL/vendors)
+  if(POCL_ICD)
+    add_test(NAME opencl_cpu COMMAND spacepixel --api opencl --device cpu --headless --tests-only --window-ticks 2 --allow-fail subgroup_ballot,suggested_size --out ${CMAKE_BINARY_DIR}/test-results)
+    add_test(NAME opencl_cpu_stability COMMAND spacepixel --api opencl --device cpu --headless --stability 0.15 --out ${CMAKE_BINARY_DIR}/test-results)
+    set_tests_properties(opencl_cpu opencl_cpu_stability PROPERTIES FAIL_REGULAR_EXPRESSION "Sanitizer")
+  endif()
 endif()
