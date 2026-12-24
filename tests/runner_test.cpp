@@ -74,6 +74,7 @@ int main() {
     { Script s; s.act = {{"t9", "lost-render"}}; s.failCreateAt = 1; auto o = go(s); CHECK(o.rc == kError && o.r.count(Status::Pass) == 9 && st(o, 9) == Status::Fail && o.r.count(Status::NotRun) == 2); CHECK(slurp(o.dir + "/summary.txt").find("STOPPED BY AN ERROR: no device") != std::string::npos); }
     { Script s; auto o = go(s, {}, 1 / 50., 700); CHECK(o.rc == kIncomplete && o.r.count(Status::NotRun) > 0 && o.r.count(Status::Pass) > 0); }
     { Script s; Options p; p.shots = "unused"; auto o = go(s, p); CHECK(o.rc == kOk && s.shots == 12 + 2 + 1); }   // one per test, sector and victory; screenshot errors are only warnings
+    { Script s; s.act = {{"t3", "hang-end"}, {"t5", "fail-end"}}; Options p; p.skip = "t3,t5"; auto o = go(s, p); CHECK(o.rc == kOk && s.creates == 1 && st(o, 3) == Status::Skip && st(o, 5) == Status::Skip && o.r.count(Status::Pass) == 10); }
     { Script s; s.act = {{"t3", "fail-end"}}; Options p; p.allowFail = "t3"; auto o = go(s, p); CHECK(o.rc == kOk && o.r.count(Status::Fail) == 1); }
     { Script a, b; Options p; p.seed = 9; auto x = go(a, p, 1 / 150.), y = go(b, p, 1 / 23.); CHECK(x.r.gameHash == y.r.gameHash && x.r.score == y.r.score); p.seed = 10; Script c; CHECK(go(c, p).r.gameHash != x.r.gameHash); }
 #ifndef _WIN32                                           // needs fork

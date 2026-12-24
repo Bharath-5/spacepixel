@@ -29,8 +29,9 @@ jobs:
       - run: cd build && ./runner_test
       - name: OpenCL tests on PoCL
         if: matrix.arch == 'x64'
-        run: |   # failed tests (code 1) are allowed, because the packaged PoCL is old; crashes and failures to start are not
-          ./build/spacepixel --api opencl --device cpu --headless --tests-only --window-ticks 2 || [ $? -eq 1 ]
+        run: |   # failed tests (code 1) are allowed, because the packaged PoCL is old; crashes, hangs and failures to start are not
+          # float_atomics never ends on PoCL 5.0, see "Known driver issues" in the README
+          ./build/spacepixel --api opencl --device cpu --headless --tests-only --window-ticks 2 --skip float_atomics || [ $? -eq 1 ]
   windows:
     strategy:
       fail-fast: false

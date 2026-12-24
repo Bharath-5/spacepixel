@@ -149,6 +149,7 @@ write `junit.xml` for CI tools.
 | `--device NAME` | Choose a GPU by part of its name or its number; `lavapipe` is Mesa's CPU driver on Linux |
 | `--list` | List the tests and what your GPU supports |
 | `--sector N`, `--test ID` | Run one sector or one test |
+| `--skip ID,ID` | Leave tests out, for example if your driver hangs in one |
 | `--window-ticks N` | Time per feature in 1/60 s (default 120) |
 | `--headless` | No window |
 | `--validate` | Turn on the Vulkan validation layers, if installed |
@@ -362,6 +363,9 @@ issue with the `summary.txt`.
 | Arm | `arm_core_builtins` |
 
 `async_compute` has only run on Intel with Mesa's debug setting `ANV_QUEUE_OVERRIDE=gc=1,c=1`.
+
+`float_atomics` never ends on PoCL 5.0, the version in Ubuntu 24.04: a single `atomic_fetch_min` on a float is enough. The
+CPU threads stay busy for ever, so the run stops there. Use `--skip float_atomics` or a newer PoCL; 7.2 is fine.
 
 OpenCL tests that have never run: `non_uniform_groups`, `pipes` and `device_queue`. Everything else has passed on Mesa
 (Intel HD 530) or PoCL, except `subgroup_ballot`, which has passed on Mesa.

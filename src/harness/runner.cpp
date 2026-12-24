@@ -8,6 +8,8 @@
 static constexpr double kTick = 1 / 60.;
 static constexpr int kMaxCatchUp = 10, kMaxRecoveries = 5, kBossTicks = 900, kBossLead = 4;
 
+static bool listed(const std::string& ids, const std::string& id) { return ("," + ids + ",").find("," + id + ",") != std::string::npos; }
+std::string Runner::skipReason(int i, const std::string& id) { return listed(opt_.skip, id) ? "left out with --skip" : be_->skipReason(i); }
 Runner::Runner(const Options& o, Factory f, Host& h) : opt_(o), make_(std::move(f)), host_(h), game_(o.seed), solo_(!o.test.empty() || o.nogame) {
     be_ = make_(false);
     auto& all = be_->tests();
@@ -19,7 +21,7 @@ Runner::Runner(const Options& o, Factory f, Host& h) : opt_(o), make_(std::move(
     hud_.cells.assign(order_.size(), 0); hud_.demo = o.demo;
 }
 int Runner::list() {
-    for (size_t i = 0; i < order_.size(); i++) { auto& t = res_.rec[i].info; auto s = be_->skipReason(order_[i]); std::printf("%d  %-24s %-38s %s\n", t.sector, t.id.c_str(), t.name.c_str(), s.empty() ? "supported" : ("SKIP: " + s).c_str()); }
+    for (size_t i = 0; i < order_.size(); i++) { auto& t = res_.rec[i].info; auto s = skipReason(order_[i], t.id); std::printf("%d  %-24s %-38s %s\n", t.sector, t.id.c_str(), t.name.c_str(), s.empty() ? "supported" : ("SKIP: " + s).c_str()); }
     std::printf("%zu tests on %s\n", order_.size(), res_.device.c_str());
     return kOk;
 }
@@ -35,7 +37,7 @@ int Runner::run() {
     res_.capped = be_ && !be_->uncapped(); fillTotals();
     rep_->finish(res_);
     int rc = res_.count(Status::NotRun) ? kIncomplete : kOk;
-    for (auto& r : res_.rec) if (r.status == Status::Fail && ("," + opt_.allowFail + ",").find("," + r.info.id + ",") == std::string::npos) rc = kTestFailed;
+    for (auto& r : res_.rec) if (r.status == Status::Fail && !listed(opt_.allowFail, r.info.id)) rc = kTestFailed;
     if (!res_.fatal.empty()) rc = kError;
     exit_ = rc;
     be_.reset(); dog_.reset();                   // the watchdog also covers shutting the device down
@@ -108,7 +110,7 @@ void Runner::beginTest() {
     auto& r = rec(); int n = (int)order_.size(), id = order_[(size_t)cur_];
     hud_.feature = r.info.name; hud_.status = "TESTING"; hud_.cells[(size_t)cur_] = 4;
     fps_.reset(3); game_.featureBegin(); active_ = true; shot_ = false; resync_ = true;
-    if (auto why = be_->skipReason(id); !why.empty()) { finish(Status::Skip, why); return go(Phase::Rest, solo_ ? 1 : 25); }
+    if (auto why = skipReason(id, rec().info.id); !why.empty()) { finish(Status::Skip, why); return go(Phase::Rest, solo_ ? 1 : 25); }
     rep_->line("[%3d/%d] START   %s", cur_ + 1, n, r.info.id.c_str());
     if (attempt([&] { be_->beginTest(id); })) go(Phase::Window, opt_.ticks); else go(Phase::Rest, solo_ ? 1 : 25);
 }

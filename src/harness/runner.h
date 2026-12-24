@@ -50,6 +50,7 @@ private:
     void screenshot(const std::string& name);
     void finish(Status, const std::string& detail);
     bool attempt(const std::function<void()>&);  // runs test code; errors become this test's result
+    std::string skipReason(int test, const std::string& id);
     void recover(const std::string& why, bool freshWindow);
     Record& rec() { return res_.rec[(size_t)cur_]; }
 

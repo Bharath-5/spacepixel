@@ -31,6 +31,7 @@ static void usage() {
         "  --out DIR           results root (default ./results)\n"
         "  --shots DIR         save a screenshot during every feature window\n"
         "  --record DIR        save 20 pictures per second of game time (for GIFs; FPS is not meaningful)\n"
+        "  --skip IDS          do not run these tests (comma-separated), for example because the driver hangs in them\n"
         "  --allow-fail IDS    do not let these known failures (comma-separated) change the exit code\n"
         "  --inject-fail ID    corrupt a test's readbacks ('all' for every test) to prove it can fail\n"
         "  --inject-lost ID    simulate a lost device during a test\n"
@@ -45,7 +46,7 @@ static bool parse(int c, char** v, Options& o) {
     const std::map<std::string, std::function<void(const std::string&)>> values{
         {"--api", [&](auto& s) { o.api = s; }}, {"--device", [&](auto& s) { o.device = s; }}, {"--test", [&](auto& s) { o.test = s; }}, {"--out", [&](auto& s) { o.out = s; }}, {"--shots", [&](auto& s) { o.shots = s; }}, {"--record", [&](auto& s) { o.record = s; }},
         {"--stability", [&](auto& s) { o.stability = std::stod(s); if (!(o.stability > 0 && o.stability <= 1e5)) throw std::invalid_argument(s); }},
-        {"--allow-fail", [&](auto& s) { o.allowFail = s; }}, {"--inject-fail", [&](auto& s) { o.injectFail = s; }}, {"--inject-lost", [&](auto& s) { o.injectLost = s; }}, {"--inject-hang", [&](auto& s) { o.injectHang = s; }},
+        {"--skip", [&](auto& s) { o.skip = s; }}, {"--allow-fail", [&](auto& s) { o.allowFail = s; }}, {"--inject-fail", [&](auto& s) { o.injectFail = s; }}, {"--inject-lost", [&](auto& s) { o.injectLost = s; }}, {"--inject-hang", [&](auto& s) { o.injectHang = s; }},
         {"--sector", [&](auto& s) { o.sector = std::stoi(s); if (o.sector < 1 || o.sector > kSectorCount) throw std::invalid_argument(s); }},
         {"--seed", [&](auto& s) { o.seed = std::stoull(s); }}, {"--window-ticks", [&](auto& s) { o.ticks = std::stoi(s); if (o.ticks < 1) throw std::invalid_argument(s); }},
         {"--gpu-timeout", [&](auto& s) { o.gpuTimeout = std::stod(s); if (!(o.gpuTimeout > 0)) throw std::invalid_argument(s); }}};
