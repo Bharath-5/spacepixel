@@ -275,3 +275,8 @@ llvmpipe's linear rasterizer. It is left failing on purpose.
 `summary.txt` lists every feature and extension your driver reports that no test uses. Vulkan Video, vendor-specific
 extensions and other graphics APIs (DirectX 11 and 12, DXR, OpenCL) are not included yet. `fragment_shading_rate` and
 `conservative_raster` have tests, but have never run, because neither development driver supports them.
+
+---
+
+# License
+[MIT](LICENSE)
