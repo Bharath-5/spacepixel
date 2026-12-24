@@ -146,5 +146,5 @@ public:
 };
 }
 std::unique_ptr<Renderer> createVulkanRenderer(const Options& o, void* win) {
-    Options r = o; r.device = r.injectFail = r.injectLost = r.injectHang = ""; return std::make_unique<VulkanRenderer>(r, win);   // those options are meant for the API under test
+    Options r = o; r.device = r.injectFail = r.injectLost = r.injectHang = ""; r.cpuFallback = true; return std::make_unique<VulkanRenderer>(r, win);   // those options are meant for the API under test
 }

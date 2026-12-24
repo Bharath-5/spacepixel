@@ -45,14 +45,32 @@ else()
 endif()
 
 set(OPENCL_HEADERS_TAG v2026.05.29)
+add_library(spacepixel_cl_headers INTERFACE)
 if(NOT SPACEPIXEL_FETCH_DEPS)
   find_package(OpenCLHeaders CONFIG QUIET)
 endif()
-if(NOT TARGET OpenCL::Headers)
+unset(OPENCL_HEADERS_RECENT CACHE)
+if(TARGET OpenCL::Headers)   # the package has no useful version number, so try the newest names the tests use
+  include(CheckCXXSourceCompiles)
+  set(CMAKE_REQUIRED_LIBRARIES OpenCL::Headers)
+  set(CMAKE_TRY_COMPILE_TARGET_TYPE STATIC_LIBRARY)
+  check_cxx_source_compiles("
+    #define CL_TARGET_OPENCL_VERSION 300
+    #define CL_ENABLE_BETA_EXTENSIONS
+    #include <CL/cl.h>
+    #include <CL/cl_function_types.h>
+    #include <CL/cl_ext.h>
+    clSetKernelArgDevicePointerEXT_fn a; clCommandNDRangeKernelKHR_fn b; clGetKernelSuggestedLocalWorkSizeKHR_fn c; clCreateSemaphoreWithPropertiesKHR_fn d; clHostMemAllocINTEL_fn e; clCreateBufferWithProperties_fn f;
+    cl_mem_device_address_ext g = CL_MEM_DEVICE_ADDRESS_EXT + CL_MEM_DEVICE_PRIVATE_ADDRESS_EXT + CL_DEVICE_UUID_KHR + CL_QUEUE_PRIORITY_KHR + CL_DEVICE_SUB_GROUP_SIZES_INTEL;
+    int call(cl_command_buffer_khr x, cl_kernel k, size_t n, cl_sync_point_khr s) { return b(x, nullptr, nullptr, k, 1, nullptr, &n, nullptr, 1, &s, nullptr, nullptr); }" OPENCL_HEADERS_RECENT)
+  unset(CMAKE_REQUIRED_LIBRARIES)
+  unset(CMAKE_TRY_COMPILE_TARGET_TYPE)
+endif()
+if(OPENCL_HEADERS_RECENT)
+  target_link_libraries(spacepixel_cl_headers INTERFACE OpenCL::Headers)
+else()
   message(STATUS "Downloading OpenCL headers")
   FetchContent_Declare(opencl_headers URL https://github.com/KhronosGroup/OpenCL-Headers/archive/refs/tags/${OPENCL_HEADERS_TAG}.tar.gz DOWNLOAD_EXTRACT_TIMESTAMP ON EXCLUDE_FROM_ALL SOURCE_SUBDIR none)
   FetchContent_MakeAvailable(opencl_headers)
-  add_library(spacepixel_cl_headers INTERFACE)
   target_include_directories(spacepixel_cl_headers INTERFACE ${opencl_headers_SOURCE_DIR})
-  add_library(OpenCL::Headers ALIAS spacepixel_cl_headers)
 endif()

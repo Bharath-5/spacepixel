@@ -8,7 +8,7 @@ Tests collectTests() { auto s = Suite::all(); std::sort(s.begin(), s.end(), [](a
 
 class OpenClBackend final : public Backend {
     const Tests defs; Cl cl; std::unique_ptr<Renderer> screen; std::unique_ptr<Env> env; std::unique_ptr<Stress> load; std::vector<TestInfo> infos; std::vector<uint32_t> pic; int cur = -1; bool clockOk = false;
-    void closeTest() { env.reset(); cur = -1; screen->show(nullptr); }
+    void closeTest() { auto e = std::move(env); cur = -1; screen->show(nullptr); if (e) e->finish(); }
 public:
     OpenClBackend(const Options& o, std::unique_ptr<Renderer> (*draw)(const Options&, void*), void* win) : defs(collectTests()), cl(o), screen(draw(o, win)) { for (auto& d : defs) infos.push_back({d.id, d.name, d.sector});
         if (!cl.opt.list) { Env e(cl); clockOk = testKernelClock(e).usable(); if (!clockOk) std::printf("NOTE: this driver reports wrong kernel times, so GPU times are left out\n"); }
@@ -20,20 +20,20 @@ public:
     const std::vector<TestInfo>& tests() const override { return infos; }
     std::string skipReason(int i) override { for (auto& n : defs[(size_t)i].need) if (auto m = cl.missing(n); !m.empty()) return m; return ""; }
     void beginTest(int i) override {
-        auto& d = defs[(size_t)i]; cur = i; env = std::make_unique<Env>(cl); env->inject = cl.opt.injectFail == d.id || cl.opt.injectFail == "all"; d.fn(*env); env->verify();
-        if (cl.opt.injectLost == d.id) { cl.opt.injectLost.clear(); throw DeviceLost("simulated by --inject-lost"); }
+        auto& d = defs[(size_t)i]; cur = i; env = std::make_unique<Env>(cl); env->inject = cl.opt.injectFail == d.id || cl.opt.injectFail == "all"; 
+        cl.guard([&] { d.fn(*env); env->verify(); if (cl.opt.injectLost == d.id) { cl.simulateLost = true; throw ClError("simulated by --inject-lost"); } });   // an ordinary error, as many drivers report a fault
         if (cl.opt.injectHang == d.id) block();
     }
     // Makes the queue wait for an event nobody completes: a hang without crashing the real GPU. Deliberately never cleaned up.
     void block() { auto e = mk([&](cl_int* r) { return clCreateUserEvent(cl.ctx, r); }); CL(clEnqueueBarrierWithWaitList(env->q, 1, &e, nullptr)); }
-    void endTest() override { env->verify(); closeTest(); }
+    void endTest() override { cl.guard([&] { env->verify(); }); closeTest(); }
     void abortTest() override { closeTest(); }
     double render(const DrawList& d) override {
         double ms = -1;
         if (env) {
-            size_t live = env->live(); if (env->frame) { env->frame(d.time); ms = env->endFrame(); if (!clockOk) ms = -1; } else env->sync();
+            cl.guard([&] { size_t live = env->live(); if (env->frame) { env->frame(d.time); ms = env->endFrame(); if (!clockOk) ms = -1; } else env->sync();
             if (env->live() != live) throw std::logic_error("test creates objects every frame");
-            env->raise(); if (env->picture(pic)) screen->show(pic.data());
+            env->raise(); if (env->picture(pic)) screen->show(pic.data()); });
         }
         double gpu = screen->render(d); return cur >= 0 ? ms : gpu;
     }

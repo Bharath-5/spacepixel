@@ -46,7 +46,7 @@ add_custom_command(OUTPUT ${GEN}/kernels_gen.cpp
   DEPENDS ${KERNELS} ${CMAKE_SOURCE_DIR}/tools/embed_kernels.py VERBATIM)
 file(GLOB CLSRC CONFIGURE_DEPENDS src/backend/opencl/*.cpp src/backend/opencl/tests/*.cpp)
 add_library(opencl_backend OBJECT ${CLSRC} ${GEN}/kernels_gen.cpp)   # objects, so that self-registering suites are not dropped
-target_link_libraries(opencl_backend PRIVATE core SDL3::SDL3 OpenCL::Headers)
+target_link_libraries(opencl_backend PRIVATE core SDL3::SDL3 spacepixel_cl_headers)
 if(NOT MSVC)
   target_compile_options(opencl_backend PRIVATE -O1 -Wno-misleading-indentation)
 endif()
@@ -84,6 +84,9 @@ if(BUILD_TESTING)
   # The same for OpenCL, on PoCL's CPU driver. The two allowed failures are PoCL bugs, see README.
   find_file(POCL_ICD pocl.icd PATHS /etc/OpenCL/vendors)
   if(POCL_ICD)
+    add_executable(opencl_env_test tests/opencl_env_test.cpp)
+    target_link_libraries(opencl_env_test PRIVATE opencl_backend core SDL3::SDL3 spacepixel_cl_headers)
+    add_test(NAME opencl_env COMMAND opencl_env_test)
     add_test(NAME opencl_cpu COMMAND spacepixel --api opencl --device cpu --headless --tests-only --window-ticks 2 --allow-fail subgroup_ballot,suggested_size --out ${CMAKE_BINARY_DIR}/test-results)
     add_test(NAME opencl_cpu_stability COMMAND spacepixel --api opencl --device cpu --headless --stability 0.15 --out ${CMAKE_BINARY_DIR}/test-results)
     set_tests_properties(opencl_cpu opencl_cpu_stability PROPERTIES FAIL_REGULAR_EXPRESSION "Sanitizer")

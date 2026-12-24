@@ -25,7 +25,7 @@ kernel void k(global uint* o) { uint i = get_global_id(0), n = get_sub_group_siz
 //@ sg_intel
 #pragma OPENCL EXTENSION cl_intel_subgroups : enable
 #pragma OPENCL EXTENSION cl_intel_required_subgroup_size : enable
-__attribute__((intel_reqd_sub_group_size(8))) kernel void k(global uint* o) { uint i = get_global_id(0), l = get_sub_group_local_id(); o[i] = get_sub_group_size() == 8 && intel_sub_group_shuffle(l * 3, 7 - l) == (7 - l) * 3 ? pat(i, 0) : 0; }
+__attribute__((intel_reqd_sub_group_size(SIZE))) kernel void k(global uint* o) { uint i = get_global_id(0), l = get_sub_group_local_id(); o[i] = get_sub_group_size() == SIZE && intel_sub_group_shuffle(l * 3, SIZE - 1 - l) == (SIZE - 1 - l) * 3 ? pat(i, 0) : 0; }
 //@ dot
 #pragma OPENCL EXTENSION cl_khr_integer_dot_product : enable
 kernel void k(global uint* o) { uint i = get_global_id(0), a = i * 2654435761u, b = i * 40503u + 77u; o[i] = dot_4x8packed_uu_uint(a, b) + (uint)dot_4x8packed_ss_int(a, b) * 7u + (dot_acc_sat_4x8packed_uu_uint(a, b, 0xffffffffu) == 0xffffffffu ? 1u : 0u); }
@@ -40,4 +40,5 @@ kernel void k(global uint* o) { uint i = get_global_id(0); __builtin_assume(i < 
 kernel void k(global uint* o) { uint i = get_global_id(0); ulong a = clock_read_device(); uint x = i; for (int j = 0; j < 200; j++) x = x * 1664525u + 1; ulong b = clock_read_device(); o[i] = a != 0 && b >= a && x != 1 ? pat(i, 0) : 0; }
 //@ float_atomics
 #pragma OPENCL EXTENSION cl_ext_float_atomics : enable
-kernel void k(global atomic_float* c) { float v = (float)(get_global_id(0) * 37 % 4096) - 100; atomic_fetch_min_explicit(&c[0], v, memory_order_relaxed, memory_scope_work_group); atomic_fetch_max_explicit(&c[1], v, memory_order_relaxed, memory_scope_work_group); }
+// Each work-group has its own pair: the scope that every device supports covers one work-group only.
+kernel void k(global atomic_float* c) { uint g = get_group_id(0) * 2; float v = (float)(get_global_id(0) * 37 % 4096) - 100; atomic_fetch_min_explicit(&c[g], v, memory_order_relaxed, memory_scope_work_group); atomic_fetch_max_explicit(&c[g + 1], v, memory_order_relaxed, memory_scope_work_group); }

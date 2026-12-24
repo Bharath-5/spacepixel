@@ -269,6 +269,7 @@ main.cpp ── Runner (normal run) or StabilityRunner (--stability)
 | `src/platform.*` | The few operating system differences |
 | `shaders/*.glsl` | Shader bundles, split at `//@ name.stage` and compiled at build time. `.spvasm` sections are SPIR-V |
 | `kernels/*.cl` | OpenCL C, split at `//@ name`, built by the driver at run time. `.spvasm` files are assembled at build time |
+| `tests/opencl_env_test.cpp` | OpenCL error handling: failed commands, lost devices, memory still in use |
 | `tests/runner_test.cpp` | Runner and stability checks with a scripted backend; needs no GPU |
 
 All progress is counted in 60 Hz ticks, so a seed gives the same game at any frame rate. Compare the "Game hash" line of

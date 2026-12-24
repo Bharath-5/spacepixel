@@ -10,6 +10,7 @@
 
 struct Options {
     bool demo = false, headless = false, validate = false, list = false, nogame = false, vsync = false;
+    bool cpuFallback = false;                                    // set by a backend that only draws: without a GPU, a CPU driver will do
     int sector = 0, ticks = 120;
     double stability = 0;                        // minutes; 0 = normal run
     double gpuTimeout = 20, stallLimit = 0;      // stallLimit: seconds without progress before the watchdog ends the run; 0 = automatic

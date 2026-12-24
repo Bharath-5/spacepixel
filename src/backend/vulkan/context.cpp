@@ -70,9 +70,9 @@ Vk::Vk(const Options& o, void* win, const Tests& tests) {
     for (uint32_t i = 0; i < n; i++) {
         VkPhysicalDeviceProperties p; vkGetPhysicalDeviceProperties(pds[i], &p); names += strf("\n  %u: %s", i, p.deviceName);
         bool cpu = p.deviceType == VK_PHYSICAL_DEVICE_TYPE_CPU, m;
-        if (o.device.empty()) m = !cpu; else if (o.device == "lavapipe") m = cpu; else if (o.device == "intel") m = p.vendorID == 0x8086; else if (o.device.find_first_not_of("0123456789") == std::string::npos) m = o.device == std::to_string(i);
+        if (o.device.empty()) m = !cpu || o.cpuFallback; else if (o.device == "lavapipe") m = cpu; else if (o.device == "intel") m = p.vendorID == 0x8086; else if (o.device.find_first_not_of("0123456789") == std::string::npos) m = o.device == std::to_string(i);
         else { auto low = [](std::string x) { for (auto& c : x) c = (char)std::tolower((unsigned char)c); return x; }; m = low(p.deviceName).find(low(o.device)) != std::string::npos; }
-        int rank = o.device.empty() ? (p.deviceType == VK_PHYSICAL_DEVICE_TYPE_DISCRETE_GPU ? 4 : p.deviceType == VK_PHYSICAL_DEVICE_TYPE_INTEGRATED_GPU ? 3 : p.deviceType == VK_PHYSICAL_DEVICE_TYPE_VIRTUAL_GPU ? 2 : 1) : 1;
+        int rank = o.device.empty() ? (p.deviceType == VK_PHYSICAL_DEVICE_TYPE_DISCRETE_GPU ? 5 : p.deviceType == VK_PHYSICAL_DEVICE_TYPE_INTEGRATED_GPU ? 4 : p.deviceType == VK_PHYSICAL_DEVICE_TYPE_VIRTUAL_GPU ? 3 : cpu ? 1 : 2) : 1;
         if (m && rank > best) { pick = (int)i; best = rank; }
     }
     if (pick < 0) throw std::runtime_error("no matching Vulkan device" + (o.device.empty() ? std::string() : " for --device " + o.device) + "; available:" + (names.empty() ? " none" : names));

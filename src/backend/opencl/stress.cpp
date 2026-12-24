@@ -60,7 +60,7 @@ class ClWorker final : public StressPool::Worker {
     Cl& cl_; Env e_; std::vector<std::unique_ptr<Job>> jobs_;
 public:
     ClWorker(Cl& c, const Load& l) : cl_(c), e_(c) { for (auto& k : kKinds) jobs_.push_back(k.create(e_, l)); }
-    void run(size_t k, uint32_t n) override { e_.inject = cl_.opt.injectFail == "all" || cl_.opt.injectFail == kKinds[k].id; jobs_[k]->run(n); }
+    void run(size_t k, uint32_t n) override { e_.inject = cl_.opt.injectFail == "all" || cl_.opt.injectFail == kKinds[k].id; try { cl_.guard([&] { jobs_[k]->run(n); }); } catch (DeviceHung&) { throw; } catch (...) { e_.discard(); throw; } }
 };
 }
 Stress::Stress(Cl& cl) {
