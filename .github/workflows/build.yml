@@ -51,7 +51,42 @@ jobs:
       - run: cmake --build build --config Release --parallel
       - if: matrix.arch != 'arm64'
         run: cd build; .\Release\runner_test.exe
+      - name: Direct3D 11 tests on WARP
+        if: matrix.arch != 'arm64'
+        run: |   # Microsoft's software renderer: no GPU or graphics driver is involved
+          $bad = 0
+          foreach ($level in '9_1', '9_2', '9_3', '10_0', '10_1', '11_0', '11_1') {
+            & $env:EXE --api d3d11 --device warp --feature-level $level --headless --tests-only --window-ticks 2 --out results/$level; if ($LASTEXITCODE) { $bad++; echo "::error::level $level exited with $LASTEXITCODE" }
+          }
+          & $env:EXE --api d3d11 --device warp --sector 6 --tests-only --window-ticks 10 --out results/window; if ($LASTEXITCODE) { $bad++; echo "::error::window run exited with $LASTEXITCODE" }
+          exit $bad
+        env: { EXE: ./build/Release/spacepixel.exe }
       - uses: actions/upload-artifact@v4
+        if: ${{ !cancelled() }}   # also when a test failed
         with:
           name: spacepixel-windows-${{ matrix.arch }}
-          path: build/Release/spacepixel.exe
+          path: |
+            build/Release/spacepixel.exe
+            build/Release/runner_test.exe
+            results
+            README.md
+  windows-arm64-run:   # the arm64 program is built on x64 above; this runs it on an Arm machine
+    needs: windows
+    if: ${{ !cancelled() }}
+    runs-on: windows-11-arm
+    steps:
+      - uses: actions/download-artifact@v4
+        with: { name: spacepixel-windows-arm64, path: bin }
+      - run: .\bin\build\Release\runner_test.exe
+      - name: Direct3D 11 tests on WARP
+        run: |   # Microsoft's software renderer: no GPU or graphics driver is involved
+          $bad = 0
+          foreach ($level in '9_1', '9_2', '9_3', '10_0', '10_1', '11_0', '11_1') {
+            & $env:EXE --api d3d11 --device warp --feature-level $level --headless --tests-only --window-ticks 2 --out results/$level; if ($LASTEXITCODE) { $bad++; echo "::error::level $level exited with $LASTEXITCODE" }
+          }
+          & $env:EXE --api d3d11 --device warp --sector 6 --tests-only --window-ticks 10 --out results/window; if ($LASTEXITCODE) { $bad++; echo "::error::window run exited with $LASTEXITCODE" }
+          exit $bad
+        env: { EXE: ./bin/build/Release/spacepixel.exe }
+      - uses: actions/upload-artifact@v4
+        if: ${{ !cancelled() }}
+        with: { name: results-windows-arm64, path: results }

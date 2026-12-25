@@ -1,8 +1,7 @@
 // Deep Field: complete 3D scenes, compared pixel by pixel with a small CPU ray caster.
 #include "common.h"
-#include <glm/gtc/matrix_transform.hpp>
+#include "backend/raycast.h"
 
-using glm::vec3; using glm::vec4; using glm::mat4;
 struct Vtx { vec3 p, n; };
 struct Mesh { Buf v, i; uint32_t count; };
 static Mesh cubeMesh(Env& e) {
@@ -18,31 +17,12 @@ static GP meshPipe(const char* vs, const char* fs, VkPipelineLayout l) {
     GP g(vs, fs, l); if (!fs[0]) g.st.pop_back();
     g.vb = {{0, sizeof(Vtx), VK_VERTEX_INPUT_RATE_VERTEX}}; g.va = {{0, 0, VK_FORMAT_R32G32B32_SFLOAT, 0}, {1, 0, VK_FORMAT_R32G32B32_SFLOAT, 12}}; g.rs.cullMode = VK_CULL_MODE_BACK_BIT; g.rs.frontFace = VK_FRONT_FACE_COUNTER_CLOCKWISE; g.ds.depthTestEnable = g.ds.depthWriteEnable = 1; g.df = VK_FORMAT_D32_SFLOAT; return g;
 }
-struct Box { vec3 c; float s, sy = 0; bool floor = false; vec3 half() const { return {s, sy > 0 ? sy : s, s}; } };
 static void drawBox(Env& e, VkCommandBuffer c, VkPipelineLayout l, const Mesh& m, const Box& b, float t, uint32_t flag = 0) { PC p; p.t = b.floor ? 0 : t; p.x = b.sy; p.a = flag; p.v[0] = b.c.x; p.v[1] = b.c.y; p.v[2] = b.c.z; p.v[3] = b.s; e.pc(c, l, p); vkCmdDrawIndexed(c, m.count, 1, 0, 0, 0); }
 static void bindMesh(VkCommandBuffer c, const Mesh& m) { VkDeviceSize z = 0; vkCmdBindVertexBuffers(c, 0, 1, &m.v.b, &z); vkCmdBindIndexBuffer(c, m.i.b, 0, VK_INDEX_TYPE_UINT16); }
-static mat4 camera(vec3 eye, vec3 to) { auto p = glm::perspectiveRH_ZO(glm::radians(50.f), 1.f, .1f, 50.f); p[1][1] *= -1; return p * glm::lookAtRH(eye, to, vec3(0, 1, 0)); }
-// Slab test. Returns the distance along d, or a negative value on a miss; n is the normal of the face that was hit.
-static float hit(vec3 o, vec3 d, const Box& b, vec3& n) {
-    float t0 = 0, t1 = 1e9f; int ax = -1;
-    for (int k = 0; k < 3; k++) { float a = (b.c[k] - b.half()[k] - o[k]) / d[k], z = (b.c[k] + b.half()[k] - o[k]) / d[k]; if (a > z) std::swap(a, z); if (a > t0) { t0 = a; ax = k; } t1 = std::min(t1, z); }
-    if (t0 > t1 || ax < 0) return -1;
-    n = vec3(0); n[ax] = d[ax] > 0 ? -1.f : 1.f; return t0;
-}
-static vec3 rayDir(const mat4& inv, vec3 eye, int x, int y) { vec4 q = inv * vec4((x + .5f) / 32 - 1, (y + .5f) / 32 - 1, 1, 1); return glm::normalize(vec3(q) / q.w - eye); }
 // Compares with the reference, leaving out pixels within r of an edge, where rounding decides which side wins.
 static void compare(Env& e, const Img& i, const std::vector<uint32_t>& want, int r, int tol, const char* what) {
-    auto got = e.px(i); int used = 0, colours = 0; std::vector<uint32_t> seen;
-    for (int y = r; y < 64 - r; y++) for (int x = r; x < 64 - r; x++) {
-        uint32_t w = want[at(x, y)]; bool edge = false;
-        for (int dy = -r; dy <= r; dy++) for (int dx = -r; dx <= r; dx++) for (int k = 0; k < 24; k += 8) edge |= std::abs((int)(want[at(x + dx, y + dy)] >> k & 255) - (int)(w >> k & 255)) > 24;
-        if (edge) continue;
-        used++; if (!std::count(seen.begin(), seen.end(), w) && seen.size() < 8) { seen.push_back(w); colours++; }
-        e.near(got[at(x, y)], {(int)(w & 255), (int)(w >> 8 & 255), (int)(w >> 16 & 255), 255}, strf("%s at (%d,%d)", what, x, y).c_str(), tol);
-    }
-    if (used < 2000 || colours < 3) throw std::logic_error(strf("reference picture is too simple: %d pixels, %d colours", used, colours));
+    auto got = e.px(i); eachInnerPixel(want, r, [&](int x, int y, uint32_t w) { e.near(got[at(x, y)], {(int)(w & 255), (int)(w >> 8 & 255), (int)(w >> 16 & 255), 255}, strf("%s at (%d,%d)", what, x, y).c_str(), tol); });
 }
-static uint32_t col(vec3 c) { return rgba((int)std::lround(c.x * 255), (int)std::lround(c.y * 255), (int)std::lround(c.z * 255)); }
 struct Cam { mat4 vp, light{1}; };
 
 SUITE(8) {

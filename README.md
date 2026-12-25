@@ -1,12 +1,13 @@
 # SpacePixel
 
-**A space shooter that tests your GPU.** Every target you shoot is a Vulkan or OpenCL feature being checked live
+**A space shooter that tests your GPU.** Every target you shoot is a Vulkan, OpenCL or Direct3D 11 feature being checked live
 on your graphics card. Play it yourself, let it play itself, or use it to stress a GPU for as long as you like.
 
 ![Gameplay](docs/images/gameplay.gif)
 
 - 263 Vulkan tests in 12 sectors, from basic buffers to ray tracing, mesh shaders, matrix maths and full 3D scenes
 - 88 OpenCL tests in 6 sectors, from buffers and images to shared memory, SPIR-V kernels and subgroups
+- 109 Direct3D 11 tests in 7 sectors, for feature levels 9_1 to 11_1, from buffers and blending to tessellation, command lists and 3D scenes (Windows)
 - Vendor extensions from AMD, NVIDIA, Intel, Arm and Mesa, tested when your GPU offers them
 - Each result is read back from the GPU and compared with the expected value. "It didn't crash" is not a pass
 - Pass, fail and skip counts, with average FPS and GPU time for each feature
@@ -25,10 +26,12 @@ spacepixel                   # play
 spacepixel --demo            # it plays itself, prints a summary and exits
 spacepixel --stability 5     # stress the GPU for 5 minutes
 spacepixel --api opencl      # the same game, testing OpenCL (works with the options above)
+spacepixel --api d3d11       # the same game, drawn with and testing Direct3D 11 (Windows)
 ```
 On Linux the program is `./build/spacepixel`. With Visual Studio it is `build\Release\spacepixel.exe`.
 
 You need a GPU and driver with Vulkan 1.3 or newer. [OpenCL](#opencl) needs an OpenCL driver as well.
+[Direct3D 11](#direct3d-11) needs no Vulkan.
 
 ## Playing
 | Key | Action |
@@ -100,6 +103,25 @@ Two things differ from Vulkan. The **GPU time** in reports is that of the kernel
 is left out (`-`) if the driver's clock proves wrong at the start. And
 `--validate` is not available, because it belongs to Vulkan.
 
+## Direct3D 11
+`--api d3d11` is part of the Windows program. Direct3D draws the game itself, so Vulkan is not used at all.
+
+| Sector | What it tests | Tests |
+|---|---|---|
+| 1 Launch Bay | Buffers of every kind, constant buffers, mapping, copies, clears, state objects | 14 |
+| 2 Asteroid Belt | Drawing, culling, blending, depth, stencil, multiple targets, multisampling | 23 |
+| 3 Nebula | Samplers, mip levels, arrays, cubes, 3D, compressed textures, formats | 17 |
+| 4 Warp Gate | Compute, atomics, maths accuracy, geometry and tessellation shaders, stream output, pixel shader writes | 22 |
+| 5 Ion Storm | Queries, predication, deferred contexts, fences, conservative rasterization, tiled resources | 9 |
+| 6 Mothership | 3D scenes checked by a CPU ray caster, and the window's back buffer | 5 |
+| 7 Event Horizon | Drawing, textures, depth and 3D within the limits of feature level 9 | 19 |
+
+You need Windows 10 or newer. The highest feature level of your GPU is used; `--feature-level` picks a lower one, from
+`9_1` to `11_1`. Tests that need more are skipped: 9_1 runs 16, 10_0 up to 61, and 11_1 all of them. Below 11_0 the game is
+drawn in a simpler way, and there is no stability mode.
+
+`--device warp` uses Microsoft's software renderer instead of a GPU. That happens by itself if no graphics driver is installed. `--validate` turns on the Direct3D debug layer, which is the optional Windows feature "Graphics Tools".
+
 ## Stability mode
 `spacepixel --stability MINUTES` runs the game for that long while several threads (4 to 8, depending on your CPU)
 use the same Vulkan device at once. Fractions work too, such as `0.5`. The threads rotate through five jobs:
@@ -113,7 +135,7 @@ use the same Vulkan device at once. Fractions work too, such as `0.5`. The threa
 | sync | Chained submissions, across two queues where available | Wrong order gives a wrong answer |
 
 With `--api opencl` the jobs are `compute`, `memory`, `churn`, `events` (commands on two queues) and `atomics` (counters
-shared by all work-items).
+shared by all work-items). With `--api d3d11`, `lists` takes the place of `sync`: command lists recorded on every thread.
 
 The work per job is scaled to your GPU at the start. The report shows FPS and memory over time and ends in **STABLE**
 or **UNSTABLE**. It warns, without failing, if FPS drops by more than a quarter (often heat) or memory keeps growing.
@@ -145,14 +167,15 @@ write `junit.xml` for CI tools.
 ## Useful options
 | Option | Effect |
 |---|---|
-| `--api NAME` | `vulkan` (default) or `opencl` |
+| `--api NAME` | `vulkan` (default), `opencl` or `d3d11` |
 | `--device NAME` | Choose a GPU by part of its name or its number; `lavapipe` is Mesa's CPU driver on Linux |
+| `--feature-level L` | Direct3D 11 only: `9_1`, `9_2`, `9_3`, `10_0`, `10_1`, `11_0` or `11_1` |
 | `--list` | List the tests and what your GPU supports |
 | `--sector N`, `--test ID` | Run one sector or one test |
 | `--skip ID,ID` | Leave tests out, for example if your driver hangs in one |
 | `--window-ticks N` | Time per feature in 1/60 s (default 120) |
 | `--headless` | No window |
-| `--validate` | Turn on the Vulkan validation layers, if installed |
+| `--validate` | Turn on the Vulkan validation layers or the Direct3D debug layer, if installed |
 | `--help` | Everything else |
 
 ---
@@ -168,6 +191,9 @@ What has been checked so far:
 | Linux x64 | Built and tested on Intel graphics, on lavapipe (Vulkan) and on PoCL (OpenCL) |
 | Linux x86 | Builds in CI, not run on a GPU |
 | Windows x64, x86, ARM64 | Builds with Visual Studio (CI) and from Linux with llvm-mingw. **Not yet run on Windows** |
+
+Direct3D 11 has run only through Wine 11.23 on Linux (Intel graphics, with Wine's own Direct3D and with DXVK 3.2.1), **not
+yet on Windows**. DXVK does not enforce the limits of the old feature levels, so those need a run on Windows most.
 
 The OpenCL library is not needed to build. It is loaded when you use `--api opencl`.
 
@@ -234,6 +260,13 @@ With [llvm-mingw](https://github.com/mstorsjo/llvm-mingw/releases) unpacked some
 cmake -S . -B build-win -G Ninja -DCMAKE_TOOLCHAIN_FILE=cmake/mingw.cmake -DARCH=aarch64 -DLLVM_MINGW=/path/to/llvm-mingw
 cmake --build build-win
 ```
+`tools/wine.sh` runs the result with Wine, which is a quick way to test Direct3D 11 without Windows. The first word picks
+the implementation: Wine's own (`wined3d`), or [DXVK](https://github.com/doitsujin/dxvk/releases) unpacked in the folder `DXVK`:
+```
+tools/wine.sh wined3d build-win/spacepixel.exe --api d3d11 --demo
+DXVK=/path/to/dxvk tools/wine.sh dxvk build-win/spacepixel.exe --api d3d11 --demo
+```
+Tests whose shaders Wine's compiler cannot build yet are skipped there. With Microsoft's compiler that would be a failure.
 
 ## Problems
 | Message | Fix |
@@ -258,7 +291,8 @@ main.cpp ── Runner (normal run) or StabilityRunner (--stability)
               ├── Report    run.log and one file per format
               └── Backend   draws the DrawList, runs tests, provides stress load
                     ├── Vulkan: context, swapchain, renderer, Env, tests, stress
-                    └── OpenCL: context, Env, tests, stress; draws through the Vulkan renderer
+                    ├── OpenCL: context, Env, tests, stress; draws through the Vulkan renderer
+                    └── Direct3D 11: context, renderer, Env, tests, stress (Windows only)
 ```
 | Path | Contents |
 |---|---|
@@ -267,9 +301,12 @@ main.cpp ── Runner (normal run) or StabilityRunner (--stability)
 | `src/backend/backend.h` | The interface a new graphics API implements, and its registry |
 | `src/backend/vulkan` | `context` (device), `swapchain`, `backend` (renderer), `env` (what a test may use), `stress`, `tests/` |
 | `src/backend/opencl` | `context` (loading, device choice), `env`, `stress`, `tests/`. Drawing goes through the small `Renderer` interface |
+| `src/backend/d3d11` | `context` (device), `backend` (renderer and window), `env`, `stress`, `tests/` |
+| `src/backend/raycast.h` | The CPU ray caster that makes the reference pictures of the 3D tests |
 | `src/platform.*` | The few operating system differences |
 | `shaders/*.glsl` | Shader bundles, split at `//@ name.stage` and compiled at build time. `.spvasm` sections are SPIR-V |
 | `kernels/*.cl` | OpenCL C, split at `//@ name`, built by the driver at run time. `.spvasm` files are assembled at build time |
+| `hlsl/*.hlsl` | HLSL, split at `//@ name.stage`, compiled at run time by `d3dcompiler_47.dll`, a part of Windows |
 | `tests/opencl_env_test.cpp` | OpenCL error handling: failed commands, lost devices, memory still in use |
 | `tests/runner_test.cpp` | Runner and stability checks with a scripted backend; needs no GPU |
 
@@ -308,7 +345,18 @@ T.push_back({3, "my_test", "MY FEATURE", {"cl_khr_fp16"}, {}, [](Env& e) {
 ```
 Needs can be extensions, `__opencl_c_*` features, versions (`cl:2.1`) or the words listed in `Cl::missing`.
 
-**A sector:** add a row to `sectors.h` and a `tests/*.cpp` file with `SUITE(N) { ... }` (`OCL_SUITE` for OpenCL).
+**A Direct3D 11 test:** the same again, with a shader in `hlsl/*.hlsl`:
+```cpp
+T.push_back({4, "my_test", "MY FEATURE", {"doubles"}, {}, [](Env& e) {
+    auto out = e.out(); auto s = e.cs("my_shader");                    // the section "//@ my_shader.cs"
+    e.frame = [=, &e](Ctx c, float) { e.go(c, s, {out.u.Get()}); };    // issued in every game frame
+    e.check = [=, &e] { e.grid(out, pat, "my result"); };
+}});
+```
+Needs are the words listed in `Dx::missing`. After the function you can name the lowest feature level (`L9_1` to `L10_1`; 11_0
+if left out). Shaders for level 9 have names that start with `old_` and cannot use integers.
+
+**A sector:** add a row to `sectors.h` and a `tests/*.cpp` file with `SUITE(N) { ... }` (`OCL_SUITE` for OpenCL, `DX_SUITE` for Direct3D 11).
 
 **A stress job:** add it to the backend's `stress.cpp`; the threads are shared code in `src/harness/stress_pool`. In Vulkan,
 submit through `vk.submit`, which locks the queue.
@@ -349,6 +397,16 @@ hundreds of milliseconds. GPU times are therefore left out of OpenCL reports the
 `suggested_size` fails on PoCL 7.2 (CPU). `clGetKernelSuggestedLocalWorkSizeKHR` always writes three values, even for a
 one-dimensional range, and so overwrites the caller's memory. The test gives it spare room and checks it.
 
+Direct3D 11 on Linux, with Wine 11.23 and Mesa 26.3.3 on Intel HD 530. All of these are faults of the translation layers:
+
+| Test | Fails on | Reason |
+|---|---|---|
+| `viewport_scissor` | DXVK 3.2.1 | If the scissor starts left of or above the viewport, DXVK moves that edge but keeps the size, so too much is drawn |
+| `predication` | both | Not implemented; both log this |
+| `stream_output_vs` | both | Triangles captured from a vertex shader, without a geometry shader, are lost |
+| `stream_output` | Wine | `DrawAuto` is not implemented. The capture itself is correct |
+| `timestamps` | Wine | The time of compute work is not measured |
+
 ## Tests that have never run
 Neither development driver (Intel HD 530, lavapipe) supports what these need. They compile, but expect that some may need a
 fix on first contact with real hardware. If you have such a GPU, please run `spacepixel --demo --validate` and open an
@@ -367,6 +425,9 @@ issue with the `summary.txt`.
 `float_atomics` never ends on PoCL 5.0, the version in Ubuntu 24.04: a single `atomic_fetch_min` on a float is enough. The
 CPU threads stay busy for ever, so the run stops there. Use `--skip float_atomics` or a newer PoCL; 7.2 is fine.
 
+Direct3D 11 tests that have never run: `append_consume`, `uav_counter`, `bit_reverse`, `doubles`, `conservative_raster` and
+`tiled_resources`.
+
 OpenCL tests that have never run: `non_uniform_groups`, `pipes` and `device_queue`. Everything else has passed on Mesa
 (Intel HD 530) or PoCL, except `subgroup_ballot`, which has passed on Mesa.
 
@@ -383,7 +444,7 @@ Compared by name with the Vulkan 1.4.370 registry. "Covered" means used by at le
 
 `summary.txt` also lists every feature and extension your driver reports that no test uses. Not included: Vulkan Video,
 memory decompression, maintenance 12, most vendor extensions, and
-DirectX 11, 12 and DXR.
+DirectX 12 and DXR.
 `hdr_metadata` can only check that presenting still works, because the metadata cannot be read back.
 
 For OpenCL, compared with the headers of 2026.05.29:

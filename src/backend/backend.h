@@ -15,7 +15,7 @@ struct Options {
     double stability = 0;                        // minutes; 0 = normal run
     double gpuTimeout = 20, stallLimit = 0;      // stallLimit: seconds without progress before the watchdog ends the run; 0 = automatic
     uint64_t seed = 1;
-    std::string api = "vulkan", device, test, injectFail, injectLost, injectHang, allowFail, skip, shots, record, out = "results";
+    std::string api = "vulkan", featureLevel, device, test, injectFail, injectLost, injectHang, allowFail, skip, shots, record, out = "results";
 };
 struct TestInfo { std::string id, name; int sector = 0; };
 struct Coverage { std::vector<std::string> covered, uncoveredFeatures, uncoveredExts, promotedExts; };

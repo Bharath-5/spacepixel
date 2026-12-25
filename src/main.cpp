@@ -10,14 +10,18 @@
 void registerVulkanBackend(BackendRegistry&);
 std::unique_ptr<Renderer> createVulkanRenderer(const Options&, void* window);
 void registerOpenClBackend(BackendRegistry&, std::unique_ptr<Renderer> (*draw)(const Options&, void*));
+#ifdef _WIN32
+void registerD3D11Backend(BackendRegistry&);
+#endif
 static volatile std::sig_atomic_t gStop = 0;
 
 static void usage() {
     std::printf("SpacePixel - a space shooter that validates graphics features as you play\n"
         "  --demo              play itself start to finish, print the summary and exit\n"
         "  --stability MIN     stress the GPU from several threads for MIN minutes and check every result\n"
-        "  --api NAME          vulkan (default) or opencl\n"
-        "  --device NAME       part of the name (e.g. nvidia, radeon), intel, lavapipe, cpu (OpenCL), or a device index\n"
+        "  --api NAME          vulkan (default), opencl or d3d11 (Windows only)\n"
+        "  --device NAME       part of the name (e.g. nvidia, radeon), intel, lavapipe, cpu (OpenCL), warp (D3D11), or a device index\n"
+        "  --feature-level L   D3D11: 9_1, 9_2, 9_3, 10_0, 10_1, 11_0 or 11_1 (default: the highest)\n"
         "  --headless          no window; implies --demo\n"
         "  --validate          enable validation layers; any error fails the active test\n"
         "  --sector N          only run sector N (1-%d)\n"
@@ -44,7 +48,7 @@ static bool parse(int c, char** v, Options& o) {
         {"--demo", [&] { o.demo = true; }}, {"--headless", [&] { o.headless = o.demo = true; }}, {"--validate", [&] { o.validate = true; }},
         {"--list", [&] { o.list = o.headless = true; }}, {"--tests-only", [&] { o.nogame = o.demo = true; }}, {"--vsync", [&] { o.vsync = true; }}};
     const std::map<std::string, std::function<void(const std::string&)>> values{
-        {"--api", [&](auto& s) { o.api = s; }}, {"--device", [&](auto& s) { o.device = s; }}, {"--test", [&](auto& s) { o.test = s; }}, {"--out", [&](auto& s) { o.out = s; }}, {"--shots", [&](auto& s) { o.shots = s; }}, {"--record", [&](auto& s) { o.record = s; }},
+        {"--api", [&](auto& s) { o.api = s; }}, {"--feature-level", [&](auto& s) { o.featureLevel = s; }}, {"--device", [&](auto& s) { o.device = s; }}, {"--test", [&](auto& s) { o.test = s; }}, {"--out", [&](auto& s) { o.out = s; }}, {"--shots", [&](auto& s) { o.shots = s; }}, {"--record", [&](auto& s) { o.record = s; }},
         {"--stability", [&](auto& s) { o.stability = std::stod(s); if (!(o.stability > 0 && o.stability <= 1e5)) throw std::invalid_argument(s); }},
         {"--skip", [&](auto& s) { o.skip = s; }}, {"--allow-fail", [&](auto& s) { o.allowFail = s; }}, {"--inject-fail", [&](auto& s) { o.injectFail = s; }}, {"--inject-lost", [&](auto& s) { o.injectLost = s; }}, {"--inject-hang", [&](auto& s) { o.injectHang = s; }},
         {"--sector", [&](auto& s) { o.sector = std::stoi(s); if (o.sector < 1 || o.sector > kSectorCount) throw std::invalid_argument(s); }},
@@ -60,17 +64,18 @@ static bool parse(int c, char** v, Options& o) {
         try { f->second(v[i]); } catch (std::logic_error&) { throw std::runtime_error("bad value for " + a + ": " + v[i]); }
     }
     if (o.stability > 0 && (o.sector || !o.test.empty() || o.nogame || o.list || !o.record.empty())) throw std::runtime_error("--stability runs its own workload; it cannot be combined with --sector, --test, --tests-only, --list or --record");
+    if (!o.featureLevel.empty() && o.api != "d3d11") throw std::runtime_error("--feature-level needs --api d3d11");
     return true;
 }
 class SdlHost final : public Host {
-    SDL_Window* win_ = nullptr;
+    SDL_Window* win_ = nullptr; SDL_WindowFlags api_;
 public:
-    explicit SdlHost(bool headless) { if (!headless) { if (!SDL_Init(SDL_INIT_VIDEO)) throw std::runtime_error(std::string("SDL: ") + SDL_GetError()); open(); } }
+    SdlHost(bool headless, bool vulkan) : api_(vulkan ? SDL_WINDOW_VULKAN : 0) { if (!headless) { if (!SDL_Init(SDL_INIT_VIDEO)) throw std::runtime_error(std::string("SDL: ") + SDL_GetError()); open(); } }
     ~SdlHost() override { if (win_) SDL_DestroyWindow(win_); SDL_Quit(); }
     SdlHost(const SdlHost&) = delete;
     void open() {
         if (win_) SDL_DestroyWindow(win_);
-        win_ = SDL_CreateWindow("SpacePixel", kW, kH, SDL_WINDOW_VULKAN | SDL_WINDOW_RESIZABLE);
+        win_ = SDL_CreateWindow("SpacePixel", kW, kH, api_ | SDL_WINDOW_RESIZABLE);
         if (!win_) throw std::runtime_error(std::string("window: ") + SDL_GetError());
     }
     SDL_Window* window() const { return win_; }
@@ -97,7 +102,10 @@ int main(int argc, char** argv) {
         Options o; if (!parse(argc, argv, o)) return kOk;
         for (auto& d : {o.shots, o.record}) if (!d.empty()) std::filesystem::create_directories(d);
         BackendRegistry reg; registerVulkanBackend(reg); registerOpenClBackend(reg, createVulkanRenderer);
-        SdlHost host(o.headless);
+#ifdef _WIN32
+        registerD3D11Backend(reg);
+#endif
+        SdlHost host(o.headless, o.api != "d3d11");
         Runner::Factory make = [&](bool fresh) { if (fresh && host.window()) host.open(); return reg.create(o, host.window()); };
         if (o.stability > 0) { StabilityRunner st(o, make, host); int rc = st.run(); if (st.abandoned()) std::_Exit(rc); return rc; }
         Runner run(o, make, host);
