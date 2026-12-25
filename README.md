@@ -214,8 +214,9 @@ What has been checked so far:
 | Linux x86 | Builds in CI, not run on a GPU |
 | Windows x64, x86, ARM64 | Builds with Visual Studio (CI) and from Linux with llvm-mingw. **Not yet run on Windows** |
 
-Direct3D 11 has run only through Wine 11.23 on Linux (Intel graphics, with Wine's own Direct3D and with DXVK 3.2.1), **not
-yet on Windows**. DXVK does not enforce the limits of the old feature levels, so those need a run on Windows most.
+Direct3D 11 runs on Windows with WARP, Microsoft's software renderer, for x64, x86 and ARM64 (GitHub Actions), and through Wine
+11.23 on Linux (Intel graphics, with Wine's own Direct3D and with DXVK 3.2.1). It has **not yet run on Windows with a real
+GPU driver**.
 
 The OpenCL library is not needed to build. It is loaded when you use `--api opencl`.
 
@@ -419,6 +420,10 @@ hundreds of milliseconds. GPU times are therefore left out of OpenCL reports the
 `suggested_size` fails on PoCL 7.2 (CPU). `clGetKernelSuggestedLocalWorkSizeKHR` always writes three values, even for a
 one-dimensional range, and so overwrites the caller's memory. The test gives it spare room and checks it.
 
+`counter_to_structured` fails on WARP (Direct3D 11, Windows on x64, x86 and ARM64). `CopyStructureCount` writes nothing if
+the destination is a structured buffer, although Microsoft's documentation allows every buffer that other copies can write
+to. Copying to an ordinary buffer works. Not yet tried on a real GPU, so this may also come from Direct3D itself.
+
 Direct3D 11 on Linux, with Wine 11.23 and Mesa 26.3.3 on Intel HD 530. All of these are faults of the translation layers:
 
 | Test | Fails on | Reason |
@@ -447,8 +452,8 @@ issue with the `summary.txt`.
 `float_atomics` never ends on PoCL 5.0, the version in Ubuntu 24.04: a single `atomic_fetch_min` on a float is enough. The
 CPU threads stay busy for ever, so the run stops there. Use `--skip float_atomics` or a newer PoCL; 7.2 is fine.
 
-Direct3D 11 tests that have never run: `append_consume`, `uav_counter`, `bit_reverse`, `doubles`, `conservative_raster` and
-`tiled_resources`.
+Wine cannot run these Direct3D 11 tests, so only Windows shows whether they work: `append_consume`, `uav_counter`,
+`counter_*`, `bit_reverse`, `doubles`, `conservative_raster` and `tiled_resources`.
 
 OpenCL tests that have never run: `non_uniform_groups`, `pipes` and `device_queue`. Everything else has passed on Mesa
 (Intel HD 530) or PoCL, except `subgroup_ballot`, which has passed on Mesa.
