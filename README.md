@@ -439,6 +439,11 @@ validation errors. We found no rule of the specification that the tests break, b
 - `sliced_3d_view`: pixels written through a sliced view of a 3D image land in the wrong place. The value for pixel (0, 8)
   turns up at (16, 0).
 
+Direct3D 11 stability runs on the same NVIDIA GPU use more and more memory: private memory grew from 691 to 1515 MB in 15
+minutes, with no sign of levelling off and no wrong results. The program's own data stayed at 10 MB or less, so the memory is
+held outside it, by the driver or Direct3D. It takes the `memory` job together with another one (`--test memory,render`), and
+comes to roughly 10 to 15 KB per `memory` job. The same kind of run with Vulkan stays flat.
+
 `CopyStructureCount` writes nothing on Windows if the destination is a structured buffer, although Microsoft's
 documentation does not forbid it. WARP and NVIDIA (RTX 3050, 610.91) behave the same, so this is Direct3D itself and not a
 driver fault. The tests copy to an ordinary buffer.
