@@ -175,7 +175,8 @@ void Env::near(uint32_t g, std::array<int, 4> w, const char* what, int tol) {
     expect(ok, strf("%s: got rgba(%d,%d,%d,%d), expected (%d,%d,%d,%d)", what, c[0], c[1], c[2], c[3], w[0], w[1], w[2], w[3]));
 }
 void Env::grid(const Buf& b, const std::function<uint32_t(uint32_t)>& f, const char* what) {
-    auto v = data<uint32_t>(b); for (uint32_t i = 0; i < v.size(); i++) if (v[i] != f(i)) return expect(false, strf("%s: element %u is 0x%08x, expected 0x%08x", what, i, v[i], f(i)));
+    auto v = data<uint32_t>(b); uint32_t bad = 0, at = 0; for (uint32_t i = 0; i < v.size(); i++) if (v[i] != f(i) && !bad++) at = i;
+    if (bad) expect(false, strf("%s: %u of %zu values wrong, first at %u: 0x%08x, expected 0x%08x", what, bad, v.size(), at, v[at], f(at)));
 }
 void Env::raise() { if (!err_.empty()) throw std::runtime_error(std::exchange(err_, {})); }
 void Env::verify() {

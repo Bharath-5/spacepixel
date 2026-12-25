@@ -219,11 +219,11 @@ What has been checked so far:
 |---|---|
 | Linux x64 | Built and tested on Intel graphics, on lavapipe (Vulkan) and on PoCL (OpenCL) |
 | Linux x86 | Builds in CI, not run on a GPU |
-| Windows x64, x86, ARM64 | Builds with Visual Studio (CI) and from Linux with llvm-mingw. **Not yet run on Windows** |
+| Windows x64, x86, ARM64 | Builds with Visual Studio (CI) and from Linux with llvm-mingw. x64 tested on an NVIDIA GPU, all three on WARP |
 
 Direct3D 11 runs on Windows with WARP, Microsoft's software renderer, for x64, x86 and ARM64 (GitHub Actions), and through Wine
-11.23 on Linux (Intel graphics, with Wine's own Direct3D and with DXVK 3.2.1). It has **not yet run on Windows with a real
-GPU driver**.
+11.23 on Linux (Intel graphics, with Wine's own Direct3D and with DXVK 3.2.1). All of its
+tests pass on Windows x64 with an NVIDIA RTX 3050 Laptop GPU (driver 610.91).
 
 The OpenCL library is not needed to build. It is loaded when you use `--api opencl`.
 
@@ -430,6 +430,13 @@ one-dimensional range, and so overwrites the caller's memory. The test gives it 
 `memory_budget` fails on the 32-bit Windows build of lavapipe (Mesa 26.3.3): the reported budget is larger than the heap,
 which the Vulkan specification does not allow. The 64-bit build is fine.
 
+Two Vulkan tests fail on NVIDIA (RTX 3050 Laptop GPU, driver 610.91, Windows). Both pass on Intel and lavapipe without
+validation errors. We found no rule of the specification that the tests break, but NVIDIA has not confirmed either fault:
+
+- `float_controls2`: `(x + 2^24) - 2^24` returns `x`, although the shader forbids simplifying it.
+- `sliced_3d_view`: pixels written through a sliced view of a 3D image land in the wrong place. The value for pixel (0, 8)
+  turns up at (16, 0).
+
 `CopyStructureCount` writes nothing on Windows if the destination is a structured buffer, although Microsoft's
 documentation does not forbid it. WARP and NVIDIA (RTX 3050, 610.91) behave the same, so this is Direct3D itself and not a
 driver fault. The tests copy to an ordinary buffer.
@@ -445,16 +452,14 @@ Direct3D 11 on Linux, with Wine 11.23 and Mesa 26.3.3 on Intel HD 530. All of th
 | `timestamps` | Wine | The time of compute work is not measured |
 
 ## Tests that have never run
-Neither development driver (Intel HD 530, lavapipe) supports what these need. They compile, but expect that some may need a
+None of the drivers tried so far (Intel HD 530, lavapipe, NVIDIA RTX 3050) supports what these need. They compile, but expect that some may need a
 fix on first contact with real hardware. If you have such a GPU, please run `spacepixel --demo --validate` and open an
 issue with the `summary.txt`.
 
 | Needs | Tests |
 |---|---|
-| A separate transfer queue | `async_transfer` |
-| A recent GPU | `fragment_shading_rate`, `shading_rate_image`, `conservative_raster`, `barycentrics`, `bfloat16`, `float8`, `rt_reorder`, `opacity_micromap`, `cooperative_vector` |
+| A recent GPU | `float8` |
 | AMD | `amd_*` except `amd_buffer_marker` |
-| NVIDIA | `nv_*` except `nv_compute_derivatives` and `nv_cooperative_matrix2` |
 | Arm | `arm_core_builtins` |
 
 `async_compute` has only run on Intel with Mesa's debug setting `ANV_QUEUE_OVERRIDE=gc=1,c=1`.

@@ -38,7 +38,7 @@ layout(location=0) flat in vec4 c; layout(location=0) out vec4 o; void main(){ o
 layout(location=0) flat out uint id; void main(){ int v=gl_VertexIndex; gl_Position=vec4(vec2((v<<1)&2,v&2)*2-1,0,1); id=gl_InstanceIndex; }
 //@ ilock.frag
 #extension GL_ARB_fragment_shader_interlock : require
-layout(pixel_interlock_ordered) in; layout(location=0) flat in uint id; layout(std430,binding=0) buffer O{uint o[];}; void main(){ uint i=uint(gl_FragCoord.y)*64+uint(gl_FragCoord.x); beginInvocationInterlockARB(); o[i]=o[i]*3+id; endInvocationInterlockARB(); }
+layout(pixel_interlock_ordered) in; layout(location=0) flat in uint id; layout(std430,binding=0) coherent buffer O{uint o[];}; void main(){ uint i=uint(gl_FragCoord.y)*64+uint(gl_FragCoord.x); beginInvocationInterlockARB(); o[i]=o[i]*3+id; endInvocationInterlockARB(); }
 //@ afloat.comp
 #extension GL_EXT_shader_atomic_float : require
 layout(local_size_x=64) in; layout(std430,binding=0) buffer O{uint o[];}; layout(std430,binding=1) buffer A{float s;}; void main(){ uint i=gl_GlobalInvocationID.x; atomicAdd(s,float(i&7u)*.5); o[i]=pat(i); }
