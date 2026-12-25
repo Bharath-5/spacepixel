@@ -150,6 +150,9 @@ float4 main(float2 uv : UV) : SV_Target { float2 q = uv * 2 - 1; float4 a = inv[
 RWStructuredBuffer<uint> o : register(u0); [numthreads(64, 1, 1)] void main(uint3 i : SV_DispatchThreadID) { uint x = i.x * 2654435761u ^ U.x; for (uint r = 0; r < A; r++) { x = x * 1664525u + 1013904223u; x ^= x >> 13; } o[i.x] = x; }
 //@ st_fill.cs
 RWStructuredBuffer<uint> o : register(u0); [numthreads(256, 1, 1)] void main(uint3 i : SV_DispatchThreadID) { o[i.x] = i.x * A ^ U.x; }
+//@ st_check.cs
+RWStructuredBuffer<uint> o : register(u0); RWStructuredBuffer<uint> r : register(u1);
+[numthreads(256, 1, 1)] void main(uint3 i : SV_DispatchThreadID) { if (o[i.x] != (i.x * A ^ U.x)) { InterlockedAdd(r[0], 1u); InterlockedMin(r[1], i.x); } o[i.x] = i.x * A ^ U.y; }
 //@ st_step.cs
 RWStructuredBuffer<uint> o : register(u0); [numthreads(64, 1, 1)] void main(uint3 i : SV_DispatchThreadID) { o[i.x] = o[i.x] * A + U.x; }
 //@ st_cube.vs

@@ -124,6 +124,7 @@ public:
         load = std::make_unique<Stress>(vk); if (vk.opt.injectHang == "all") blockQueue();
     }
     StressState stress() const override { return load ? load->state() : StressState{}; }
+    double gpuMemoryMB() override { return usedGpuMemoryMB(vk); }
     void stressStop() override { if (load) load->stop(); }
     void show(const uint32_t* rgba) { if (rgba) picture.assign(rgba, rgba + 4096); else picture.assign(4096, 0xff331a0d); }
     std::vector<BenchInfo> benches() const override { return benchList(); }

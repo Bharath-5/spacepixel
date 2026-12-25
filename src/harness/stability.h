@@ -4,7 +4,7 @@
 #include "harness/runner.h"
 
 struct StabilityResult {
-    struct Interval { double t, fps, low1, gpuMs, memMB; uint64_t runs, failures; };
+    struct Interval { double t, fps, low1, gpuMs, memMB; uint64_t runs, failures; double gpuMB = -1; };
     std::string device, api, fatal; bool capped = false, validate = false, headless = false, finished = false;
     double wanted = 0, seconds = 0; int threads = 0; std::vector<StressStat> jobs; std::vector<Interval> timeline; Record total;
     std::vector<std::string> problems() const;   // reasons to fail

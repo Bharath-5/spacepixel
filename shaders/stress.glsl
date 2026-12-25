@@ -16,3 +16,6 @@ void main(){
 //@ st_cube.frag
 layout(location=0) in vec3 n; layout(location=1) in vec3 q; layout(location=2) flat in uint id; layout(location=0) out vec4 o;
 void main(){ vec3 c=fract(vec3(id*7u%31u,id*3u%17u,id*5u%23u)/vec3(31,17,23)); float s=0; for(int i=1;i<9;i++) s+=sin(q.x*i*3)*cos(q.y*i*2)/i; o=vec4(c*(.3+.7*abs(dot(normalize(n),normalize(vec3(.3,.8,.5)))))*(.8+.2*s),1); }
+//@ st_check.comp
+layout(local_size_x=256) in; layout(std430,binding=0) buffer O{uint o[];}; layout(std430,binding=1) buffer R{uint bad,at;} r;
+void main(){ uint i=gl_GlobalInvocationID.x; if(o[i]!=(i*pc.a^pc.b)){ atomicAdd(r.bad,1u); atomicMin(r.at,i); } o[i]=i*pc.a^pc.c; }

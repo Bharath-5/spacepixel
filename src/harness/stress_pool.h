@@ -7,7 +7,7 @@
 
 class StressPool {
 public:
-    struct JobInfo { const char *id, *name; };
+    struct JobInfo { std::string id, name; };
     // One per thread, created and destroyed on that thread. run() throws on a wrong result, DeviceLost or DeviceHung if the device is gone.
     struct Worker { virtual ~Worker() = default; virtual void run(size_t job, uint32_t n) = 0; };
     using Make = std::function<std::unique_ptr<Worker>(unsigned index)>;

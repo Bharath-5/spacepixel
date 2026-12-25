@@ -73,10 +73,11 @@ void StabilityRunner::checkpoint() {
     if (bad) for (auto& c : hud_.cells) if (c == 4) c = 2;
     hud_.status = f ? "FAILURES FOUND" : "ALL RESULTS CORRECT"; game_.featureEnd(bad ? 2 : 1); game_.featureBegin();
 }
+static std::string mb(double v) { char b[32]; std::snprintf(b, sizeof b, "%.0f", v); return v < 0 ? "-" : b; }
 void StabilityRunner::closeInterval() {
     Record r; slice_.store(r); auto s = be_->stress(); uint64_t n = 0, f = 0; for (auto& j : s.jobs) { n += j.runs; f += j.failures; }
-    res_.timeline.push_back({host_.now() - start_, r.fps, r.low1, r.gpuMs, processMemoryMB(), n, f}); auto& i = res_.timeline.back();
-    rep_->line("%5.1f min  %.1f FPS, 1%% low %.1f, GPU %.2f ms, memory %.0f MB, %llu jobs done, %llu failures", i.t / 60, i.fps, i.low1, i.gpuMs, i.memMB, (unsigned long long)n, (unsigned long long)f);
+    res_.timeline.push_back({host_.now() - start_, r.fps, r.low1, r.gpuMs, processMemoryMB(), n, f, be_->gpuMemoryMB()}); auto& i = res_.timeline.back();
+    rep_->line("%5.1f min  %.1f FPS, 1%% low %.1f, GPU %.2f ms, memory %.0f MB, GPU memory %s MB, %llu jobs done, %llu failures", i.t / 60, i.fps, i.low1, i.gpuMs, i.memMB, mb(i.gpuMB).c_str(), (unsigned long long)n, (unsigned long long)f);
 }
 std::vector<std::string> StabilityResult::problems() const {
     std::vector<std::string> v; if (!fatal.empty()) v.push_back(fatal);
@@ -85,10 +86,18 @@ std::vector<std::string> StabilityResult::problems() const {
 }
 std::vector<std::string> StabilityResult::warnings() const {
     std::vector<std::string> v; char b[160]; size_t n = timeline.size(); if (n < 4) return v;   // the first interval is warm-up
-    auto& a = timeline[1]; auto& z = timeline[n - 1];
     double early = (timeline[1].fps + timeline[2].fps) / 2, late = (timeline[n - 2].fps + timeline[n - 1].fps) / 2;
     if (late < early * .75) { std::snprintf(b, sizeof b, "FPS fell from %.0f to %.0f during the run; the GPU may be throttling because of heat or power", early, late); v.push_back(b); }
-    if (a.memMB > 0 && z.memMB > a.memMB * 1.2 && z.memMB > a.memMB + 64) { std::snprintf(b, sizeof b, "memory grew from %.0f to %.0f MB, which may be a leak in the driver or the game", a.memMB, z.memMB); v.push_back(b); }
+    // The game's FPS can hide that the stress jobs slow down. The last interval may be very short, so it is left out.
+    auto rate = [&](size_t i) { double d = timeline[i].t - timeline[i - 1].t; return d > 0 ? (double)(timeline[i].runs - timeline[i - 1].runs) / d : 0; };
+    if (n >= 6) { double x = (rate(1) + rate(2)) / 2, y = (rate(n - 3) + rate(n - 2)) / 2; if (y < x * .75) { std::snprintf(b, sizeof b, "the stress jobs slowed down from %.1f to %.1f per second; the GPU may be throttling because of heat or power", x, y); v.push_back(b); } }
+    auto grew = [&](const char* what, double Interval::*m) {
+        double a = timeline[1].*m, z = timeline[n - 1].*m; if (a <= 0) return;
+        // A large jump, or a small leak that shows as steady growth: every late value above every early one.
+        double early = 0, late = 1e30; size_t third = (n - 1) / 3; for (size_t i = 0; i < third; i++) { early = std::max(early, timeline[1 + i].*m); late = std::min(late, timeline[n - 1 - i].*m); }
+        if ((z > a * 1.2 && z > a + 64) || (third >= 3 && late > early + 16)) { std::snprintf(b, sizeof b, "%s grew from %.0f to %.0f MB, which may be a leak in the driver or the game", what, a, z); v.push_back(b); }
+    };
+    grew("memory", &Interval::memMB); grew("GPU memory", &Interval::gpuMB);
     return v;
 }
 void writeStability(std::FILE* f, const StabilityResult& r) {
@@ -96,8 +105,8 @@ void writeStability(std::FILE* f, const StabilityResult& r) {
     std::fprintf(f, "Time   : %.1f of %.1f minutes   Threads: %d   Validation layers: %s   Mode: %s\n", r.seconds / 60, r.wanted / 60, r.threads, r.validate ? "on" : "off", r.headless ? "headless" : "windowed");
     std::fprintf(f, "\n%-10s %-50s %12s %10s\n", "Job", "What it does", "Completed", "Failures");
     for (auto& j : r.jobs) std::fprintf(f, "%-10s %-50s %12llu %10llu\n", j.id.c_str(), j.name.c_str(), (unsigned long long)j.runs, (unsigned long long)j.failures);
-    std::fprintf(f, "\n%8s %8s %8s %8s %10s %12s\n", "Minute", "Avg FPS", "1% low", "GPU ms", "Memory MB", "Jobs done");
-    for (auto& i : r.timeline) std::fprintf(f, "%8.1f %8.1f %8.1f %8.2f %10.0f %12llu\n", i.t / 60, i.fps, i.low1, i.gpuMs, i.memMB, (unsigned long long)i.runs);
+    std::fprintf(f, "\n%8s %8s %8s %8s %10s %10s %12s\n", "Minute", "Avg FPS", "1% low", "GPU ms", "Memory MB", "GPU MB", "Jobs done");
+    for (auto& i : r.timeline) std::fprintf(f, "%8.1f %8.1f %8.1f %8.2f %10.0f %10s %12llu\n", i.t / 60, i.fps, i.low1, i.gpuMs, i.memMB, mb(i.gpuMB).c_str(), (unsigned long long)i.runs);
     if (r.total.frames) std::fprintf(f, "%8s %8.1f %8.1f %8.2f\n", "Overall", r.total.fps, r.total.low1, r.total.gpuMs);
     std::fprintf(f, "\nFPS is the game's frame rate while sharing the GPU with the stress jobs.\n");
     if (r.capped) std::fprintf(f, "NOTE: presentation was limited by vsync, so FPS values are capped.\n");
@@ -111,6 +120,6 @@ void writeStabilityJson(std::FILE* f, const StabilityResult& r) {
         !r.problems().empty() ? "unstable" : r.finished ? "stable" : "not_finished", jsonString(r.device).c_str(), jsonString(r.api).c_str(), r.seconds, r.wanted, r.threads, r.total.fps, r.total.low1, arr(r.problems()).c_str(), arr(r.warnings()).c_str());
     for (size_t i = 0; i < r.jobs.size(); i++) { auto& j = r.jobs[i]; std::fprintf(f, "%s\n{\"id\":%s,\"completed\":%llu,\"failures\":%llu,\"error\":%s}", i ? "," : "", jsonString(j.id).c_str(), (unsigned long long)j.runs, (unsigned long long)j.failures, jsonString(j.error).c_str()); }
     std::fprintf(f, "],\n\"timeline\":[");
-    for (size_t i = 0; i < r.timeline.size(); i++) { auto& t = r.timeline[i]; std::fprintf(f, "%s\n{\"seconds\":%.1f,\"avg_fps\":%.2f,\"low1_fps\":%.2f,\"gpu_ms\":%.3f,\"memory_mb\":%.1f,\"jobs\":%llu,\"failures\":%llu}", i ? "," : "", t.t, t.fps, t.low1, t.gpuMs, t.memMB, (unsigned long long)t.runs, (unsigned long long)t.failures); }
+    for (size_t i = 0; i < r.timeline.size(); i++) { auto& t = r.timeline[i]; std::fprintf(f, "%s\n{\"seconds\":%.1f,\"avg_fps\":%.2f,\"low1_fps\":%.2f,\"gpu_ms\":%.3f,\"memory_mb\":%.1f,\"gpu_memory_mb\":%.1f,\"jobs\":%llu,\"failures\":%llu}", i ? "," : "", t.t, t.fps, t.low1, t.gpuMs, t.memMB, t.gpuMB, (unsigned long long)t.runs, (unsigned long long)t.failures); }
     std::fprintf(f, "]\n}\n");
 }

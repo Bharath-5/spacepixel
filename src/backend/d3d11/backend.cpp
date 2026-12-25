@@ -115,6 +115,7 @@ public:
     }
     void stressStart() override { load = std::make_unique<Stress>(dx); if (dx.opt.injectHang == "all") dx.block(); }
     StressState stress() const override { return load ? load->state() : StressState{}; }
+    double gpuMemoryMB() override { return usedGpuMemoryMB(dx); }
     void stressStop() override { if (load) load->stop(); }
     std::vector<BenchInfo> benches() const override { return benchList(); }
     BenchWork bench(size_t i) override { return makeBench(dx, i); }

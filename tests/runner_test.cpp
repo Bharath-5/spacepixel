@@ -105,6 +105,8 @@ int main() {
     { Script s; s.idleJob = true; auto o = soak(s, 1); CHECK(o.rc == kTestFailed && o.text.find("never completed") != o.text.npos); }
     { Script s; auto o = soak(s, 1, 300); CHECK(o.rc == kIncomplete && o.text.find("NOT FINISHED") != o.text.npos); }
     { StabilityResult r; for (int i = 0; i < 6; i++) r.timeline.push_back({i * 60., i < 3 ? 100. : 50., 0, 0, 100. + i * 40, 0, 0}); CHECK(r.warnings().size() == 2 && r.problems().empty()); }
+    { StabilityResult r; auto fill = [&](double leak, double slow) { r.timeline.clear(); uint64_t runs = 0; for (int i = 0; i < 12; i++) { runs += (uint64_t)(600 * (i > 5 ? slow : 1)); r.timeline.push_back({(i + 1) * 60., 100, 0, 0, 200. + i % 2 * 10, runs, 0, 500 + i * leak}); } return r.warnings(); };
+      CHECK(fill(0, 1).empty()); auto a = fill(4, 1); CHECK(a.size() == 1 && a[0].find("GPU memory grew") == 0); auto b = fill(0, .5); CHECK(b.size() == 1 && b[0].find("slowed down") != std::string::npos); }
     // Benchmarks: rates, the saved file, a baseline, noise, wrong output and a lost device.
     { const std::string A = "runner_test_bench_a", B = "runner_test_bench_b"; Script s; auto o = bench(s, A); CHECK(o.rc == kOk && o.r.bench.size() == 3 && !o.r.bench[2].skipped.empty()); CHECK(o.r.bench[0].rate > 8000 && o.r.bench[0].rate < 10000 && o.r.bench[1].rate > 900 && o.r.bench[1].rate < 1000);
       auto l = loadRun(o.dir); CHECK(l.device == "fake <&\">" && l.bench.size() == 3 && std::abs(l.bench[1].rate - o.r.bench[1].rate) < .1 && l.bench[2].skipped == "no C");

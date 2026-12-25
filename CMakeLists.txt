@@ -96,7 +96,7 @@ if(BUILD_TESTING)
     add_test(NAME lavapipe_sector${S} COMMAND spacepixel --device lavapipe --headless --tests-only --window-ticks 2 --sector ${S} --allow-fail solid_rect --out ${CMAKE_BINARY_DIR}/test-results ${VALIDATE})
     set_tests_properties(lavapipe_sector${S} PROPERTIES FAIL_REGULAR_EXPRESSION "VALIDATION: ;Sanitizer")
   endforeach()
-  add_test(NAME lavapipe_stability COMMAND spacepixel --device lavapipe --headless --stability 0.15 --out ${CMAKE_BINARY_DIR}/test-results ${VALIDATE})
+  add_test(NAME lavapipe_stability COMMAND spacepixel --device lavapipe --headless --stability 0.15 --fill-memory 3 --out ${CMAKE_BINARY_DIR}/test-results ${VALIDATE})
   set_tests_properties(lavapipe_stability PROPERTIES FAIL_REGULAR_EXPRESSION "VALIDATION: ;Sanitizer")
   add_test(NAME lavapipe_bench COMMAND spacepixel --device lavapipe --bench --bench-seconds 0.1 --out ${CMAKE_BINARY_DIR}/test-results)
   # The same for OpenCL, on PoCL's CPU driver. The two allowed failures are PoCL bugs, see README.

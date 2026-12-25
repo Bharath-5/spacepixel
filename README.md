@@ -138,7 +138,12 @@ With `--api opencl` the jobs are `compute`, `memory`, `churn`, `events` (command
 shared by all work-items). With `--api d3d11`, `lists` takes the place of `sync`: command lists recorded on every thread.
 
 The work per job is scaled to your GPU at the start. The report shows FPS and memory over time and ends in **STABLE**
-or **UNSTABLE**. It warns, without failing, if FPS drops by more than a quarter (often heat) or memory keeps growing.
+or **UNSTABLE**. It warns, without failing, if the game's FPS or the speed of the jobs drops by more than a quarter (often
+heat), or if the program's memory or its GPU memory keeps growing. Small leaks only show in runs of ten minutes or more.
+
+`--fill-memory PCT` also fills that share of the free GPU memory (1 to 90%) and rechecks it in turn, 32 MB at a time, with
+Vulkan and Direct3D 11. This finds damage in memory that smaller tests never touch. Start low on an integrated GPU: it
+shares the computer's RAM, and a high value can make the whole system slow or end other programs.
 
 This is a correctness and concurrency test under load. It isn't designed to reach the highest possible temperature or
 power draw. Watch your temperatures on a machine with poor cooling, and press Esc to stop at any time.
@@ -452,7 +457,7 @@ issue with the `summary.txt`.
 `float_atomics` never ends on PoCL 5.0, the version in Ubuntu 24.04: a single `atomic_fetch_min` on a float is enough. The
 CPU threads stay busy for ever, so the run stops there. Use `--skip float_atomics` or a newer PoCL; 7.2 is fine.
 
-Wine cannot run these Direct3D 11 tests, so only Windows shows whether they work: `append_consume`, `uav_counter`,
+Wine cannot run these Direct3D 11 tests, but they pass on Windows with WARP, except as noted above: `append_consume`, `uav_counter`,
 `counter_*`, `bit_reverse`, `doubles`, `conservative_raster` and `tiled_resources`.
 
 OpenCL tests that have never run: `non_uniform_groups`, `pipes` and `device_queue`. Everything else has passed on Mesa

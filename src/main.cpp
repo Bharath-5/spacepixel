@@ -20,6 +20,7 @@ static void usage() {
     std::printf("SpacePixel - a space shooter that validates graphics features as you play\n"
         "  --demo              play itself start to finish, print the summary and exit\n"
         "  --stability MIN     stress the GPU from several threads for MIN minutes and check every result\n"
+        "  --fill-memory PCT   with --stability: also fill PCT%% of the free GPU memory (1-90) and keep checking it\n"
         "  --bench             measure the speed of each kind of GPU work (no window); --test ID measures one\n"
         "  --baseline PATH     with --bench: results folder of an earlier run; exit code 1 if something got slower\n"
         "  --compare OLD NEW   compare two results folders: new failures, fixes, speed. Uses no GPU\n"
@@ -58,6 +59,7 @@ static bool parse(int c, char** v, Options& o) {
         {"--stability", [&](auto& s) { o.stability = std::stod(s); if (!(o.stability > 0 && o.stability <= 1e5)) throw std::invalid_argument(s); }},
         {"--baseline", [&](auto& s) { o.baseline = s; }}, {"--bench-seconds", [&](auto& s) { o.benchSeconds = std::stod(s); if (!(o.benchSeconds > 0 && o.benchSeconds <= 600)) throw std::invalid_argument(s); }},
         {"--tolerance", [&](auto& s) { o.tolerance = std::stod(s) / 100; if (!(o.tolerance > 0 && o.tolerance < 1)) throw std::invalid_argument(s); }},
+        {"--fill-memory", [&](auto& s) { o.fillMemory = std::stoi(s); if (o.fillMemory < 1 || o.fillMemory > 90) throw std::invalid_argument(s); }},
         {"--skip", [&](auto& s) { o.skip = s; }}, {"--allow-fail", [&](auto& s) { o.allowFail = s; }}, {"--inject-fail", [&](auto& s) { o.injectFail = s; }}, {"--inject-lost", [&](auto& s) { o.injectLost = s; }}, {"--inject-hang", [&](auto& s) { o.injectHang = s; }},
         {"--sector", [&](auto& s) { o.sector = std::stoi(s); if (o.sector < 1 || o.sector > kSectorCount) throw std::invalid_argument(s); }},
         {"--seed", [&](auto& s) { o.seed = std::stoull(s); }}, {"--window-ticks", [&](auto& s) { o.ticks = std::stoi(s); if (o.ticks < 1) throw std::invalid_argument(s); }},
@@ -73,6 +75,7 @@ static bool parse(int c, char** v, Options& o) {
     }
     if (o.stability > 0 && (o.sector || !o.test.empty() || o.nogame || o.list || !o.record.empty())) throw std::runtime_error("--stability runs its own workload; it cannot be combined with --sector, --test, --tests-only, --list or --record");
     if (o.bench && (o.sector || o.nogame || o.list || o.validate || o.stability > 0 || !o.record.empty())) throw std::runtime_error("--bench runs its own workload; it cannot be combined with --sector, --tests-only, --list, --validate, --stability or --record");
+    if (o.fillMemory && (!(o.stability > 0) || o.api == "opencl")) throw std::runtime_error("--fill-memory needs --stability, with --api vulkan or d3d11");
     if (!o.baseline.empty() && !o.bench) throw std::runtime_error("--baseline needs --bench; to compare finished runs use --compare OLD NEW");
     if (!o.featureLevel.empty() && o.api != "d3d11") throw std::runtime_error("--feature-level needs --api d3d11");
     return true;

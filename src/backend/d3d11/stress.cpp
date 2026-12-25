@@ -60,6 +60,17 @@ struct ListJob : Job {
         e.run([&](Ctx c) { for (auto& x : l) c->ExecuteCommandList(x.Get(), FALSE); }); same(e, out, want, "ordered command lists");
     }
 };
+// Holds a large part of the GPU memory for the whole run. Every visit checks one block and gives it new contents.
+constexpr uint32_t kBlockWords = 8u << 20;               // 32 MB
+struct FillJob : Job {
+    Env& e; Stress::Held& h; Buf out; ComPtr<ID3D11ComputeShader> s;
+    FillJob(Env& e, Stress::Held& h) : e(e), h(h), s(e.cs("st_check")) { uint32_t z[2] = {0, ~0u}; out = e.buf(8, z); }
+    void run(uint32_t) override {
+        size_t k = h.next++ % h.blocks.size(); auto& b = *h.blocks[k]; std::lock_guard l(b.lock); const uint32_t start[2] = {0, ~0u}; PC p = args(2654435761u, b.seed); p.u[1] = b.seed * 1664525u + 1013904223u;
+        e.run([&](Ctx c) { c->UpdateSubresource(out.b.Get(), 0, nullptr, start, 0, 0); e.go(c, s, {b.mem.u.Get(), out.u.Get()}, {}, kBlockWords / 256, 1, 1, p); }); b.seed = p.u[1];
+        auto v = e.data<uint32_t>(out); if (v[0]) throw std::runtime_error(strf("%u of %u values changed in held memory block %zu, first at %u", v[0], kBlockWords, k, v[1]));
+    }
+};
 template <class J> std::unique_ptr<Job> make(Env& e, const Load& l) { return std::make_unique<J>(e, l); }
 const struct Kind { const char *id, *name; std::unique_ptr<Job> (*create)(Env&, const Load&); } kKinds[] = {
     {"compute", "Long computation, checked against the CPU", make<ComputeJob>}, {"memory", "16 MB of video memory filled, moved, read back", make<MemoryJob>},
@@ -68,9 +79,26 @@ const struct Kind { const char *id, *name; std::unique_ptr<Job> (*create)(Env&, 
 class DxWorker final : public StressPool::Worker {
     Dx& dx_; Env e_; std::vector<std::unique_ptr<Job>> jobs_;
 public:
-    DxWorker(Dx& d, const Load& l) : dx_(d), e_(d) { for (auto& k : kKinds) jobs_.push_back(k.create(e_, l)); }
-    void run(size_t k, uint32_t n) override { e_.inject = dx_.opt.injectFail == "all" || dx_.opt.injectFail == kKinds[k].id; jobs_[k]->run(n); }
+    DxWorker(Dx& d, const Load& l, Stress::Held& h) : dx_(d), e_(d) { for (auto& k : kKinds) jobs_.push_back(k.create(e_, l)); if (!h.blocks.empty()) jobs_.push_back(std::make_unique<FillJob>(e_, h)); }
+    void run(size_t k, uint32_t n) override { e_.inject = dx_.opt.injectFail == "all" || dx_.opt.injectFail == (k < std::size(kKinds) ? kKinds[k].id : "fill"); jobs_[k]->run(n); }
 };
+}
+static bool budget(const Dx& dx, double& used, double& free) {
+    ComPtr<IDXGIAdapter3> a; if (FAILED(dx.adapter.As(&a))) return false; used = free = 0;
+    // An integrated GPU has little or no memory of its own: count the shared memory as well, but fill only one kind.
+    for (auto g : {DXGI_MEMORY_SEGMENT_GROUP_LOCAL, DXGI_MEMORY_SEGMENT_GROUP_NON_LOCAL}) { DXGI_QUERY_VIDEO_MEMORY_INFO i{}; if (FAILED(a->QueryVideoMemoryInfo(0, g, &i))) return false; used += (double)i.CurrentUsage; if (g == DXGI_MEMORY_SEGMENT_GROUP_LOCAL && i.Budget > i.CurrentUsage) free = (double)(i.Budget - i.CurrentUsage); }
+    return true;
+}
+double usedGpuMemoryMB(const Dx& dx) { double u, f; return budget(dx, u, f) ? u / 1048576 : -1; }
+double freeGpuMemory(const Dx& dx) { double u, f; return budget(dx, u, f) ? f : -1; }
+void Stress::hold(Dx& dx) {
+    double free = freeGpuMemory(dx); if (free < 0) throw std::runtime_error("--fill-memory: the driver does not say how much memory is free"); size_t n = (size_t)(free * dx.opt.fillMemory / 100 / (kBlockWords * 4.));
+    if (!n) throw std::runtime_error("--fill-memory: less than one 32 MB block would be filled"); Env e(dx); auto s = e.cs("st_fill");
+    for (size_t k = 0; k < n; k++) {
+        auto b = std::make_unique<Block>(); b->mem.size = kBlockWords * 4; D3D11_BUFFER_DESC d{kBlockWords * 4, D3D11_USAGE_DEFAULT, kUav, 0, D3D11_RESOURCE_MISC_BUFFER_STRUCTURED, 4}; HRESULT r = dx.dev->CreateBuffer(&d, nullptr, &b->mem.b);
+        if (r == E_OUTOFMEMORY && k) { std::printf("NOTE: the driver gave only %zu MB of the %zu MB wanted\n", k * 32, n * 32); break; } HR(r);   // full earlier than promised: carry on with that
+        HR(dx.dev->CreateUnorderedAccessView(b->mem.b.Get(), nullptr, &b->mem.u)); b->seed = seedOf(k); e.run([&](Ctx c) { e.go(c, s, {b->mem.u.Get()}, {}, kBlockWords / 256, 1, 1, args(2654435761u, b->seed)); }); held_.blocks.push_back(std::move(b));
+    }
 }
 Stress::Stress(Dx& dx) {
     {   // Scale the work to this GPU, then record the reference answers before anything runs in parallel.
@@ -82,6 +110,7 @@ Stress::Stress(Dx& dx) {
         }
     }
     std::vector<StressPool::JobInfo> info; for (auto& k : kKinds) info.push_back({k.id, k.name});
-    pool_ = std::make_unique<StressPool>(std::move(info), [this, &dx](unsigned) { return std::make_unique<DxWorker>(dx, load_); });
+    if (dx.opt.fillMemory) { hold(dx); info.push_back({"fill", strf("%zu MB of GPU memory held, checked in turn", held_.blocks.size() * 32)}); }
+    pool_ = std::make_unique<StressPool>(std::move(info), [this, &dx](unsigned) { return std::make_unique<DxWorker>(dx, load_, held_); });
 }
 }

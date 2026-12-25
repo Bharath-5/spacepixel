@@ -74,6 +74,17 @@ struct SyncJob : Job {
         same(e, out, want, "ordered submissions");
     }
 };
+// Holds a large part of the GPU memory for the whole run. Every visit checks one block and gives it new contents.
+constexpr uint32_t kBlockWords = 8u << 20;               // 32 MB
+struct FillJob : Job {
+    Env& e; Stress::Held& h; Buf out; std::vector<CS> cs; 
+    FillJob(Env& e, Stress::Held& h) : e(e), h(h), out(e.buf(8)) { for (auto& b : h.blocks) cs.push_back(e.cs("st_check.comp", {sb(0, b->mem), sb(1, out)})); }
+    void run(uint32_t) override {
+        size_t k = h.next++ % h.blocks.size(); auto& b = *h.blocks[k]; std::lock_guard l(b.lock); uint32_t start[2] = {0, ~0u}; std::memcpy(out.map, start, 8);
+        PC p; p.a = 2654435761u; p.b = b.seed; p.c = b.seed * 1664525u + 1013904223u; e.run([&](VkCommandBuffer c) { Env::bar(c); e.go(c, cs[k], kBlockWords / 256, 1, 1, p); Env::bar(c); }); b.seed = p.c;
+        auto v = e.data<uint32_t>(out); if (v[0]) throw std::runtime_error(strf("%u of %u values changed in held memory block %zu, first at %u", v[0], kBlockWords, k, v[1]));
+    }
+};
 template <class J> std::unique_ptr<Job> make(Env& e, const Load& l) { return std::make_unique<J>(e, l); }
 const struct Kind { const char *id, *name; std::unique_ptr<Job> (*create)(Env&, const Load&); bool computeOnly = false; } kKinds[] = {
     {"compute", "Long computation, checked against the CPU", make<ComputeJob>, true},
@@ -85,15 +96,24 @@ const struct Kind { const char *id, *name; std::unique_ptr<Job> (*create)(Env&, 
 class VkWorker final : public StressPool::Worker {
     Vk& vk_; Env e_; std::unique_ptr<Env> compute_; std::vector<std::unique_ptr<Job>> jobs_;   // jobs go before the objects they use
 public:
-    VkWorker(Vk& vk, const Load& l, unsigned w) : vk_(vk), e_(vk, w & 1 ? vk.q2 : vk.q) {
+    VkWorker(Vk& vk, const Load& l, Stress::Held& h, unsigned w) : vk_(vk), e_(vk, w & 1 ? vk.q2 : vk.q) {
         if (w & 1 && vk.qc) compute_ = std::make_unique<Env>(vk, vk.qc, vk.cf);   // half the threads use the separate compute queue, if there is one
         for (auto& k : kKinds) jobs_.push_back(k.create(compute_ && k.computeOnly ? *compute_ : e_, l));
+        if (!h.blocks.empty()) jobs_.push_back(std::make_unique<FillJob>(e_, h));
     }
-    void run(size_t k, uint32_t n) override { bool bad = vk_.opt.injectFail == "all" || vk_.opt.injectFail == kKinds[k].id; e_.inject = bad; if (compute_) compute_->inject = bad; jobs_[k]->run(n); }
+    void run(size_t k, uint32_t n) override { bool bad = vk_.opt.injectFail == "all" || vk_.opt.injectFail == (k < std::size(kKinds) ? kKinds[k].id : "fill"); e_.inject = bad; if (compute_) compute_->inject = bad; jobs_[k]->run(n); }
 };
 template <class F> double ms(F f) { auto t = std::chrono::steady_clock::now(); f(); return std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - t).count(); }
 }
 
+void Stress::hold(Vk& vk) {
+    double free = freeGpuMemory(vk); if (free < 0) throw std::runtime_error("--fill-memory needs VK_EXT_memory_budget, to know how much memory is free"); size_t n = (size_t)(free * vk.opt.fillMemory / 100 / (kBlockWords * 4.));
+    if (!n) throw std::runtime_error("--fill-memory: less than one 32 MB block would be filled"); held_.env = std::make_unique<Env>(vk); Env& e = *held_.env;
+    for (size_t k = 0; k < n; k++) {
+        auto b = std::make_unique<Block>(); try { b->mem = e.vram(kBlockWords * 4ull); } catch (VkError&) { if (!k) throw; std::printf("NOTE: the driver gave only %zu MB of the %zu MB wanted\n", k * 32, n * 32); break; }   // full earlier than promised: carry on with that
+        b->seed = seedOf(k); auto s = e.cs("st_fill.comp", {sb(0, b->mem)}); PC p; p.a = 2654435761u; p.b = b->seed; e.run([&](VkCommandBuffer c) { e.go(c, s, kBlockWords / 256, 1, 1, p); Env::bar(c); }); held_.blocks.push_back(std::move(b));
+    }
+}
 Stress::Stress(Vk& vk) {
     {   // Scale the work to this GPU, then record the reference answers before anything runs in parallel.
         Env e(vk); ComputeJob c(e, load_); RenderJob r(e, load_); c.go(1, 1); r.draw(0, 1);
@@ -105,5 +125,17 @@ Stress::Stress(Vk& vk) {
         }
     }
     std::vector<StressPool::JobInfo> info; for (auto& k : kKinds) info.push_back({k.id, k.name});
-    pool_ = std::make_unique<StressPool>(std::move(info), [this, &vk](unsigned w) { return std::make_unique<VkWorker>(vk, load_, w); });
+    if (vk.opt.fillMemory) { hold(vk); info.push_back({"fill", strf("%zu MB of GPU memory held, checked in turn", held_.blocks.size() * 32)}); }
+    pool_ = std::make_unique<StressPool>(std::move(info), [this, &vk](unsigned w) { return std::make_unique<VkWorker>(vk, load_, held_, w); });
+}
+
+static bool budget(const Vk& vk, VkPhysicalDeviceMemoryBudgetPropertiesEXT& b, VkPhysicalDeviceMemoryProperties& m) {
+    if (!vk.allExts.count("VK_EXT_memory_budget")) return false;
+    b = {VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_MEMORY_BUDGET_PROPERTIES_EXT}; VkPhysicalDeviceMemoryProperties2 p{VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_MEMORY_PROPERTIES_2, &b}; vkGetPhysicalDeviceMemoryProperties2(vk.pd, &p); m = p.memoryProperties; return true;
+}
+double usedGpuMemoryMB(const Vk& vk) { VkPhysicalDeviceMemoryBudgetPropertiesEXT b; VkPhysicalDeviceMemoryProperties m; if (!budget(vk, b, m)) return -1; double s = 0; for (uint32_t i = 0; i < m.memoryHeapCount; i++) s += (double)b.heapUsage[i]; return s / 1048576; }
+double freeGpuMemory(const Vk& vk) {
+    VkPhysicalDeviceMemoryBudgetPropertiesEXT b; VkPhysicalDeviceMemoryProperties m; if (!budget(vk, b, m)) return -1; uint32_t h = 0; VkDeviceSize most = 0;
+    for (uint32_t i = 0; i < m.memoryHeapCount; i++) if (m.memoryHeaps[i].flags & VK_MEMORY_HEAP_DEVICE_LOCAL_BIT && m.memoryHeaps[i].size > most) { most = m.memoryHeaps[i].size; h = i; }
+    return b.heapBudget[h] > b.heapUsage[h] ? (double)(b.heapBudget[h] - b.heapUsage[h]) : 0;
 }

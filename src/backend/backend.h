@@ -11,6 +11,7 @@
 struct Options {
     bool demo = false, headless = false, validate = false, list = false, nogame = false, vsync = false;
     bool bench = false;                          // --bench
+    int fillMemory = 0;                          // --fill-memory: percent of the free GPU memory
     double benchSeconds = 1, tolerance = .1;     // measuring time per benchmark; how much slower than the baseline is a regression
     bool cpuFallback = false;                                    // set by a backend that only draws: without a GPU, a CPU driver will do
     int sector = 0, ticks = 120;
@@ -58,6 +59,7 @@ struct Backend {
     // Optional: load the GPU from several threads while render() keeps being called.
     virtual void stressStart() { throw std::runtime_error("this graphics API has no stability mode yet"); }
     virtual StressState stress() const { return {}; }   // throws DeviceLost / DeviceHung if a stress thread hit one
+    virtual double gpuMemoryMB() { return -1; }  // used by this process; <0 if unknown
     virtual void stressStop() {}                 // waits for the threads; stress() stays readable
 };
 
