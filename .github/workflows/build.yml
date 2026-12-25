@@ -74,8 +74,10 @@ jobs:
           path: |
             build/Release/spacepixel.exe
             build/Release/runner_test.exe
-            results
             README.md
+      - uses: actions/upload-artifact@v4   # apart from the program, so that nobody takes them for the results of their own GPU
+        if: ${{ !cancelled() && matrix.arch != 'arm64' }}
+        with: { name: "github-warp-results-${{ matrix.arch }}", path: results }
   windows-arm64-run:   # the arm64 program is built on x64 above; this runs it on an Arm machine
     needs: windows
     if: ${{ !cancelled() }}
@@ -101,4 +103,4 @@ jobs:
         env: { EXE: ./bin/build/Release/spacepixel.exe }
       - uses: actions/upload-artifact@v4
         if: ${{ !cancelled() }}
-        with: { name: results-windows-arm64, path: results }
+        with: { name: github-warp-results-arm64, path: results }
