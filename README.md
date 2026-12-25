@@ -432,8 +432,9 @@ one-dimensional range, and so overwrites the caller's memory. The test gives it 
 `memory_budget` fails on the 32-bit Windows build of lavapipe (Mesa 26.3.3): the reported budget is larger than the heap,
 which the Vulkan specification does not allow. The 64-bit build is fine.
 
-Two Vulkan tests fail on NVIDIA (RTX 3050 Laptop GPU, driver 610.91, Windows). Both pass on Intel and lavapipe without
-validation errors. We found no rule of the specification that the tests break, but NVIDIA has not confirmed either fault:
+Two Vulkan tests fail on NVIDIA (RTX 3050 Laptop GPU, drivers 610.91 and 621.47, Windows). Both pass on Intel and lavapipe
+without validation errors. We found no rule of the specification that the tests break, but NVIDIA has not confirmed either
+fault. `repro/vk_float_controls2.cpp` and `repro/vk_sliced_3d_view.cpp` are small stand-alone programs for them:
 
 - `float_controls2`: `(x + 2^24) - 2^24` returns `x`, although the shader forbids simplifying it.
 - `sliced_3d_view`: pixels written through a sliced view of a 3D image land in the wrong place. The value for pixel (0, 8)

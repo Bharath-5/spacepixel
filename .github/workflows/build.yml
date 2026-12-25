@@ -41,20 +41,22 @@ jobs:
     name: windows-${{ matrix.arch }}
     steps:
       - uses: actions/checkout@v4
-      - name: Build the stand-alone program with the command from its first lines
-        if: matrix.arch == 'x64'
-        shell: cmd
-        run: |
-          for /f "usebackq delims=" %%i in (`"%ProgramFiles(x86)%\Microsoft Visual Studio\Installer\vswhere.exe" -latest -property installationPath`) do call "%%i\VC\Auxiliary\Build\vcvars64.bat"
-          mkdir "%RUNNER_TEMP%\repro" && cd /d "%RUNNER_TEMP%\repro" && copy "%GITHUB_WORKSPACE%\repro\d3d11_memory_growth.cpp" . || exit /b 1
-          cl /std:c++17 /O2 /EHsc d3d11_memory_growth.cpp || exit /b 1
-          d3d11_memory_growth.exe "basic render" 2 || exit /b 1
       - name: Vulkan SDK (shader tools)
         shell: pwsh
         run: |
           curl.exe -sSfL -o "$env:RUNNER_TEMP\sdk.exe" "https://sdk.lunarg.com/sdk/download/$env:SDK/windows/vulkansdk-windows-X64-$env:SDK.exe"
           Start-Process -Wait "$env:RUNNER_TEMP\sdk.exe" -ArgumentList "--root C:\VulkanSDK --accept-licenses --default-answer --confirm-command install"
           "VULKAN_SDK=C:\VulkanSDK" >> $env:GITHUB_ENV
+      - name: Build the stand-alone programs with the commands from their first lines
+        if: matrix.arch == 'x64'
+        shell: cmd
+        run: |
+          for /f "usebackq delims=" %%i in (`"%ProgramFiles(x86)%\Microsoft Visual Studio\Installer\vswhere.exe" -latest -property installationPath`) do call "%%i\VC\Auxiliary\Build\vcvars64.bat"
+          mkdir "%RUNNER_TEMP%\repro" && cd /d "%RUNNER_TEMP%\repro" && copy "%GITHUB_WORKSPACE%\repro\*.cpp" . || exit /b 1
+          cl /std:c++17 /O2 /EHsc d3d11_memory_growth.cpp || exit /b 1
+          d3d11_memory_growth.exe "basic render" 2 || exit /b 1
+          cl /std:c++17 /O2 /EHsc /I"%VULKAN_SDK%\Include" vk_float_controls2.cpp || exit /b 1
+          cl /std:c++17 /O2 /EHsc /I"%VULKAN_SDK%\Include" vk_sliced_3d_view.cpp || exit /b 1
       - run: cmake -S . -B build -A ${{ matrix.platform }} -DSPACEPIXEL_FETCH_DEPS=ON
       - run: cmake --build build --config Release --parallel
       - if: matrix.arch != 'arm64'
@@ -95,6 +97,10 @@ jobs:
           Check vulkan --headless --tests-only --window-ticks 2 --allow-fail $known
           Check vulkan-stability --headless --stability 0.2
           Check vulkan-bench --bench --bench-seconds 0.3
+          foreach ($name in 'vk_float_controls2', 'vk_sliced_3d_view') {
+            & "./build/Release/$name.exe" llvmpipe 2>&1 | Tee-Object -Variable log; $code = $LASTEXITCODE
+            if ($code) { $script:bad++; echo "::error title=$name exited with ${code}::$($log -join '%0A')" } else { echo "::notice title=${name}::$($log -join '%0A')" }
+          }
           exit $script:bad
         env: { ARCH: "${{ matrix.arch }}" }
       - uses: actions/upload-artifact@v4
@@ -104,6 +110,8 @@ jobs:
           path: |
             build/Release/spacepixel.exe
             build/Release/d3d11_memory_growth.exe
+            build/Release/vk_float_controls2.exe
+            build/Release/vk_sliced_3d_view.exe
             build/Release/runner_test.exe
             README.md
       - uses: actions/upload-artifact@v4   # apart from the program, so that nobody takes them for the results of their own GPU

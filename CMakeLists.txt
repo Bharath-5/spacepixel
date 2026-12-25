@@ -66,7 +66,12 @@ if(WIN32)
 endif()
 
 file(GLOB VKSRC CONFIGURE_DEPENDS src/backend/vulkan/*.cpp src/backend/vulkan/tests/*.cpp)
-if(WIN32)   # stand-alone program for a driver bug report, see README
+# Stand-alone programs for driver bug reports, see README
+foreach(name vk_float_controls2 vk_sliced_3d_view)
+  add_executable(${name} repro/${name}.cpp)
+  target_link_libraries(${name} PRIVATE Vulkan::Headers ${CMAKE_DL_LIBS})
+endforeach()
+if(WIN32)
   add_executable(d3d11_memory_growth repro/d3d11_memory_growth.cpp)
   target_link_libraries(d3d11_memory_growth PRIVATE d3d11 dxgi)
 endif()
