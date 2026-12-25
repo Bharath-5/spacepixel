@@ -7,7 +7,9 @@ static std::function<void(const std::string&)> crashFn; static std::atomic<bool>
 static void crash(const std::string& what) { if (!crashed.exchange(true)) { std::fprintf(stderr, "CRASH: %s\n", what.c_str()); if (crashFn) crashFn(what); } std::fflush(nullptr); std::_Exit(2); }   // a crash while reporting ends here
 #ifdef _WIN32
 #define WIN32_LEAN_AND_MEAN
+#ifndef NOMINMAX
 #define NOMINMAX
+#endif
 #include <windows.h>
 #include <psapi.h>
 #include <malloc.h>

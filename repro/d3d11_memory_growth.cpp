@@ -4,7 +4,9 @@
 //
 // Build:  cl /std:c++17 /O2 /EHsc d3d11_memory_growth.cpp
 // Run:    d3d11_memory_growth [part of the GPU's name] [seconds per phase, default 60]
+#ifndef NOMINMAX
 #define NOMINMAX
+#endif
 #include <windows.h>
 #include <d3d11.h>
 #include <dxgi1_2.h>
@@ -30,7 +32,7 @@ static void check(HRESULT r, const char* what) { if (FAILED(r)) { std::printf("%
 static double privateMB() { PROCESS_MEMORY_COUNTERS_EX c{}; K32GetProcessMemoryInfo(GetCurrentProcess(), (PROCESS_MEMORY_COUNTERS*)&c, sizeof c); return (c.PrivateUsage ? c.PrivateUsage : c.WorkingSetSize) / 1048576.; }
 
 constexpr UINT kBig = 16u << 20, kPic = 512, kChunks = 64;
-struct Phase { const char* name; bool big, small, reuse; unsigned threads; };
+struct Phase { const char* name; bool buffers, textures, reuse; unsigned threads; };
 struct Gpu { ComPtr<ID3D11Device> dev; ComPtr<ID3D11DeviceContext> ctx; std::mutex lock; };
 
 class Worker {
@@ -56,13 +58,13 @@ public:
         pic = texture(D3D11_USAGE_DEFAULT, D3D11_BIND_RENDER_TARGET, 0); HR(g.dev->CreateRenderTargetView(pic.Get(), nullptr, &target));
     }
     ~Worker() { CloseHandle(ev); }   // every wait has finished
-    void big(UINT n) {
+    void readBuffer(UINT n) {
         const UINT c[4] = {n, n, n, n};
         { std::lock_guard<std::mutex> l(g.lock); g.ctx->ClearState(); g.ctx->ClearUnorderedAccessViewUint(view.Get(), c); for (UINT k = 0; k < kChunks; k++) { UINT s = kBig / kChunks, f = (kChunks - 1 - k) * s; D3D11_BOX r{f, 0, 0, f + s, 1, 1}; g.ctx->CopySubresourceRegion(b.Get(), 0, k * s, 0, 0, a.Get(), 0, &r); } } wait();
         ComPtr<ID3D11Buffer> st = keepBuffer; if (!st) st = buffer(D3D11_USAGE_STAGING, 0, D3D11_CPU_ACCESS_READ); if (p.reuse) keepBuffer = st;
         readBack(b.Get(), st.Get(), 1, kBig, n);
     }
-    void small() {
+    void readTexture() {
         const float white[4] = {1, 1, 1, 1}; { std::lock_guard<std::mutex> l(g.lock); g.ctx->ClearState(); g.ctx->ClearRenderTargetView(target.Get(), white); } wait();
         ComPtr<ID3D11Texture2D> st = keepPic; if (!st) st = texture(D3D11_USAGE_STAGING, 0, D3D11_CPU_ACCESS_READ); if (p.reuse) keepPic = st;
         readBack(pic.Get(), st.Get(), kPic, kPic * 4, ~0u);
@@ -83,7 +85,7 @@ int main(int argc, char** argv) {
         {
             Gpu g; HR(D3D11CreateDevice(pick.Get(), D3D_DRIVER_TYPE_UNKNOWN, nullptr, 0, nullptr, 0, D3D11_SDK_VERSION, &g.dev, nullptr, &g.ctx));
             std::atomic<bool> stop{false}; std::atomic<unsigned long long> rounds{0}; std::vector<std::thread> t;
-            for (unsigned w = 0; w < p.threads; w++) t.emplace_back([&, w] { Worker x(g, p); for (UINT n = w; !stop; n++) { if (p.big) x.big(n); if (p.small) x.small(); rounds++; } });
+            for (unsigned w = 0; w < p.threads; w++) t.emplace_back([&, w] { Worker x(g, p); for (UINT n = w; !stop; n++) { if (p.buffers) x.readBuffer(n); if (p.textures) x.readTexture(); rounds++; } });
             // Averages of the last tenth of the warm-up and of the run, since short-lived buffers make single values jump.
             auto sample = [&](unsigned long long& n) { double sum = 0; for (int i = 0; i < 50; i++) { sum += privateMB(); std::this_thread::sleep_for(std::chrono::duration<double>(seconds / 500)); } n = rounds; return sum / 50; };
             std::this_thread::sleep_for(std::chrono::duration<double>(seconds * .15)); start = sample(n0);
