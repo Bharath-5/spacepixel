@@ -66,6 +66,10 @@ if(WIN32)
 endif()
 
 file(GLOB VKSRC CONFIGURE_DEPENDS src/backend/vulkan/*.cpp src/backend/vulkan/tests/*.cpp)
+if(WIN32)   # stand-alone program for a driver bug report, see README
+  add_executable(d3d11_memory_growth repro/d3d11_memory_growth.cpp)
+  target_link_libraries(d3d11_memory_growth PRIVATE d3d11 dxgi)
+endif()
 add_executable(spacepixel src/main.cpp ${VKSRC} ${GEN}/shaders_gen.cpp ${GEN}/features_gen.inc)
 target_include_directories(spacepixel PRIVATE src ${GEN})
 target_link_libraries(spacepixel PRIVATE core SDL3::SDL3 volk::volk ${CMAKE_DL_LIBS} opencl_backend)

@@ -441,8 +441,10 @@ validation errors. We found no rule of the specification that the tests break, b
 
 Direct3D 11 stability runs on the same NVIDIA GPU use more and more memory: private memory grew from 691 to 1515 MB in 15
 minutes, with no sign of levelling off and no wrong results. The program's own data stayed at 10 MB or less, so the memory is
-held outside it, by the driver or Direct3D. It takes the `memory` job together with another one (`--test memory,render`), and
+held outside it. On the Intel GPU of the same laptop, the same program stayed flat (777 to 808 MB in 10 minutes and more
+`memory` jobs), which points to the NVIDIA driver. It takes the `memory` job together with another one (`--test memory,render`), and
 comes to roughly 10 to 15 KB per `memory` job. The same kind of run with Vulkan stays flat.
+`repro/d3d11_memory_growth.cpp` is a small stand-alone program that tries to show the same without SpacePixel.
 
 `CopyStructureCount` writes nothing on Windows if the destination is a structured buffer, although Microsoft's
 documentation does not forbid it. WARP and NVIDIA (RTX 3050, 610.91) behave the same, so this is Direct3D itself and not a
