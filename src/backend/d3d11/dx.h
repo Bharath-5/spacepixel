@@ -34,6 +34,7 @@ struct Dx {
     // The immediate context belongs to one thread at a time. Hold this from the first state change to the last draw.
     std::recursive_mutex lock;
     std::atomic<bool> hung{false};                               // nothing may be waited for any more, only abandoned
+    std::atomic<bool> useEvents{true};                           // wait() sleeps until the GPU signals; off if the driver cannot do that
     explicit Dx(const Options&);
     std::string levelName() const { return strf("%d_%d", fl >> 12, fl >> 8 & 15); }
     std::string missing(const std::string& need) const;          // empty if the device has it

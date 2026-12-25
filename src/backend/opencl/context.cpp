@@ -118,7 +118,7 @@ void Cl::wait(cl_event e) const {
     for (int spin = 0;; spin++) {
         cl_int s = CL_QUEUED; CL(clGetEventInfo(e, CL_EVENT_COMMAND_EXECUTION_STATUS, sizeof s, &s, nullptr)); if (s == CL_COMPLETE) return; if (s < 0) clCheck(s, "a queued command failed");
         if (std::chrono::duration<double>(std::chrono::steady_clock::now() - t0).count() > opt.gpuTimeout) { *hung = true; throw DeviceHung(strf("GPU did not finish within %.0f s", opt.gpuTimeout)); }
-        if (spin < 200) std::this_thread::yield(); else std::this_thread::sleep_for(std::chrono::microseconds(50));
+        if (spin < 200) std::this_thread::yield(); else shortPause();
     }
 }
 }

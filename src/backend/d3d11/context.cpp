@@ -78,14 +78,23 @@ std::vector<uint8_t> Dx::code(const std::string& n, const std::string& top) {
 }
 void Dx::wait() {
     if (hung) throw DeviceHung("the GPU has already been given up");
-    ComPtr<ID3D11Query> q; D3D11_QUERY_DESC d{D3D11_QUERY_EVENT, 0}; HR(dev->CreateQuery(&d, &q));
-    { std::lock_guard l(lock); ctx->End(q.Get()); ctx->Flush(); }
-    auto t0 = std::chrono::steady_clock::now();
+    // Sleeping between polls would round every wait up to Windows' timer tick, 15.6 ms. An event wakes us at once.
+    // The event belongs to the thread and is never closed, since a driver may still signal it later.
+    thread_local HANDLE ev = nullptr; if (!ev && useEvents) ev = CreateEventA(nullptr, FALSE, FALSE, nullptr);
+    ComPtr<ID3D11Query> q; D3D11_QUERY_DESC d{D3D11_QUERY_EVENT, 0}; HR(dev->CreateQuery(&d, &q)); bool armed = false;
+    {
+        std::lock_guard l(lock); ctx->End(q.Get()); ComPtr<IDXGIDevice2> g;
+        if (useEvents && ev && SUCCEEDED(dev.As(&g))) armed = SUCCEEDED(g->EnqueueSetEvent(ev));
+        if (!armed) useEvents = false;
+        ctx->Flush();
+    }
+    auto t0 = std::chrono::steady_clock::now(); bool signalled = false;
     for (int n = 0;; n++) {
+        if (armed && !signalled) signalled = WaitForSingleObject(ev, 50) == WAIT_OBJECT_0;
         BOOL done = FALSE; HRESULT r; { std::lock_guard l(lock); r = ctx->GetData(q.Get(), &done, sizeof done, 0); } HR(r);
-        if (r == S_OK) return;
-        if (std::chrono::duration<double>(std::chrono::steady_clock::now() - t0).count() > opt.gpuTimeout) { hung = true; throw DeviceHung(strf("GPU did not finish within %g s", opt.gpuTimeout)); }
-        if (n > 200) std::this_thread::sleep_for(std::chrono::microseconds(200)); else std::this_thread::yield();
+        if (r == S_OK) { if (armed && !signalled && WaitForSingleObject(ev, 1000) != WAIT_OBJECT_0) { useEvents = false; ev = nullptr; } return; }   // finished without a signal: do not rely on events again
+        if (std::chrono::duration<double>(std::chrono::steady_clock::now() - t0).count() > opt.gpuTimeout) { ev = nullptr; hung = true; throw DeviceHung(strf("GPU did not finish within %g s", opt.gpuTimeout)); }
+        if (n > 200) shortPause(); else std::this_thread::yield();
     }
 }
 void Dx::block() {
