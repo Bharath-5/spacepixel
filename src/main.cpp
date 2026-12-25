@@ -20,7 +20,7 @@ static void usage() {
     std::printf("SpacePixel - a space shooter that validates graphics features as you play\n"
         "  --demo              play itself start to finish, print the summary and exit\n"
         "  --stability MIN     stress the GPU from several threads for MIN minutes and check every result;\n"
-        "                      --test JOB runs one kind of work only, for example churn\n"
+        "                      --test JOB,JOB runs only these kinds of work, e.g. churn\n"
         "  --fill-memory PCT   with --stability: also fill PCT%% of the free GPU memory (1-90) and keep checking it\n"
         "  --bench             measure the speed of each kind of GPU work (no window); --test ID measures one\n"
         "  --baseline PATH     with --bench: results folder of an earlier run; exit code 1 if something got slower\n"

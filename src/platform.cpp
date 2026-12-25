@@ -1,4 +1,5 @@
 #include "platform.h"
+#include <algorithm>
 #include <atomic>
 #include <cstdio>
 #include <cstdlib>
@@ -10,9 +11,26 @@ static void crash(const std::string& what) { if (!crashed.exchange(true)) { std:
 #include <windows.h>
 #include <psapi.h>
 #include <malloc.h>
+#include <new>
 void* alignedAlloc(size_t align, size_t size) { return _aligned_malloc(size, align); }
 void alignedFree(void* p) { _aligned_free(p); }
 double processMemoryMB() { PROCESS_MEMORY_COUNTERS c{}; return K32GetProcessMemoryInfo(GetCurrentProcess(), &c, sizeof c) ? c.WorkingSetSize / 1048576. : 0; }
+double privateMemoryMB() { PROCESS_MEMORY_COUNTERS_EX c{}; return K32GetProcessMemoryInfo(GetCurrentProcess(), (PROCESS_MEMORY_COUNTERS*)&c, sizeof c) && c.PrivateUsage ? c.PrivateUsage / 1048576. : -1; }
+// Counts what this program allocates with new. Drivers and Direct3D are separate modules with their own allocators, so if the
+// process grows and this does not, the growth is not in our objects. The minimum hides the jobs' short-lived buffers.
+static std::atomic<long long> ownBytes{0}, ownLeast{0};
+void* operator new(size_t n) { for (;;) { if (void* p = std::malloc(n ? n : 1)) { ownBytes.fetch_add((long long)_msize(p), std::memory_order_relaxed); return p; } if (auto h = std::get_new_handler()) h(); else throw std::bad_alloc(); } }
+void* operator new[](size_t n) { return ::operator new(n); }
+void operator delete(void* p) noexcept {
+    if (!p) return;
+    long long n = (long long)_msize(p), now = ownBytes.fetch_sub(n, std::memory_order_relaxed) - n, low = ownLeast.load(std::memory_order_relaxed);
+    while (now < low && !ownLeast.compare_exchange_weak(low, now, std::memory_order_relaxed)) {}
+    std::free(p);
+}
+void operator delete[](void* p) noexcept { ::operator delete(p); }
+void operator delete(void* p, size_t) noexcept { ::operator delete(p); }
+void operator delete[](void* p, size_t) noexcept { ::operator delete(p); }
+double ownMemoryMB() { return (double)std::min(ownLeast.exchange(ownBytes.load()), ownBytes.load()) / 1048576; }
 static LONG WINAPI crashFilter(EXCEPTION_POINTERS* p) {
     auto& r = *p->ExceptionRecord; HMODULE m = nullptr; char path[MAX_PATH] = "unknown", b[MAX_PATH + 100]; GetModuleHandleExA(GET_MODULE_HANDLE_EX_FLAG_FROM_ADDRESS | GET_MODULE_HANDLE_EX_FLAG_UNCHANGED_REFCOUNT, (LPCSTR)r.ExceptionAddress, &m); if (m) GetModuleFileNameA(m, path, sizeof path);
     std::string f = path; f = f.substr(f.find_last_of("\\/") + 1); std::snprintf(b, sizeof b, "%s (code 0x%08lx) in %s+0x%llx", r.ExceptionCode == EXCEPTION_ACCESS_VIOLATION ? "invalid memory access" : "fatal error", (unsigned long)r.ExceptionCode, f.c_str(), (unsigned long long)((uintptr_t)r.ExceptionAddress - (uintptr_t)m)); crash(b); return EXCEPTION_EXECUTE_HANDLER;
@@ -32,6 +50,8 @@ uint64_t cpuClock() { LARGE_INTEGER t; QueryPerformanceCounter(&t); return (uint
 #include <unistd.h>
 void* alignedAlloc(size_t align, size_t size) { return std::aligned_alloc(align, size); }
 void alignedFree(void* p) { std::free(p); }
+double privateMemoryMB() { return -1; }
+double ownMemoryMB() { return -1; }
 double processMemoryMB() {
     long pages = 0; if (std::FILE* f = std::fopen("/proc/self/statm", "r")) { if (std::fscanf(f, "%*s %ld", &pages) != 1) pages = 0; std::fclose(f); }
     return pages * (double)sysconf(_SC_PAGESIZE) / 1048576.;

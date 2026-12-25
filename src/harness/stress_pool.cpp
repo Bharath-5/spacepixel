@@ -2,8 +2,10 @@
 #include <algorithm>
 
 StressPool::StressPool(std::vector<JobInfo> jobs, Make make, const std::string& only) : jobs_(std::move(jobs)), make_(std::move(make)), counts_(jobs_.size()) {
-    std::string ids; for (size_t i = 0; i < jobs_.size(); i++) { ids += " " + jobs_[i].id; if (only.empty() || jobs_[i].id == only) use_.push_back(i); }
-    if (use_.empty()) throw std::runtime_error("no stress job called " + only + "; available:" + ids);
+    std::string ids; for (auto& j : jobs_) ids += " " + j.id;
+    auto add = [&](const std::string& id) { for (size_t i = 0; i < jobs_.size(); i++) if (jobs_[i].id == id) return use_.push_back(i); throw std::runtime_error("no stress job called " + id + "; available:" + ids); };
+    if (only.empty()) for (size_t i = 0; i < jobs_.size(); i++) use_.push_back(i);
+    else for (size_t a = 0, b; a <= only.size(); a = b + 1) { b = std::min(only.find(',', a), only.size()); add(only.substr(a, b - a)); }
     unsigned n = std::clamp(std::thread::hardware_concurrency(), 4u, 8u);
     try { for (unsigned i = 0; i < n; i++) threads_.emplace_back([this, i] { work(i); }); } catch (...) { stop(); throw; }
 }

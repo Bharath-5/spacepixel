@@ -11,7 +11,7 @@ public:
     // One per thread, created and destroyed on that thread. run() throws on a wrong result, DeviceLost or DeviceHung if the device is gone.
     struct Worker { virtual ~Worker() = default; virtual void run(size_t job, uint32_t n) = 0; };
     using Make = std::function<std::unique_ptr<Worker>(unsigned index)>;
-    StressPool(std::vector<JobInfo> jobs, Make make, const std::string& only = "");   // only: the id of a single job
+    StressPool(std::vector<JobInfo> jobs, Make make, const std::string& only = "");   // only: ids of the jobs to run, separated by commas
        // starts 4 to 8 threads, depending on the CPU
     ~StressPool() { stop(); }
     StressState state() const;                           // throws DeviceLost / DeviceHung if a worker hit one

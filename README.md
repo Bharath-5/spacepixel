@@ -141,7 +141,9 @@ The work per job is scaled to your GPU at the start. The report shows FPS and me
 or **UNSTABLE**. It warns, without failing, if the game's FPS or the speed of the jobs drops by more than a quarter (often
 heat), or if the program's memory or its GPU memory keeps growing. Small leaks only show in runs of ten minutes or more.
 
-`--test JOB` runs a single kind of work, for example `--stability 5 --test churn`. That shows which one leaks or slows down.
+`--test JOB,JOB` runs only these kinds of work, for example `--stability 5 --test churn`. That shows which one leaks or slows
+down. On Windows the report also separates the program's own data (`Own MB`) from the memory of the whole process: if only the
+latter grows, the driver or Direct3D holds the memory.
 
 `--fill-memory PCT` also fills that share of the free GPU memory (1 to 90%) and rechecks it in turn, 32 MB at a time, with
 Vulkan and Direct3D 11. This finds damage in memory that smaller tests never touch. Start low on an integrated GPU: it

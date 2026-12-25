@@ -12,6 +12,8 @@
 void* alignedAlloc(size_t align, size_t size);   // release with alignedFree
 void alignedFree(void*);
 double processMemoryMB();        // resident memory, 0 if unknown
+double privateMemoryMB();        // Windows: memory reserved for this process alone, resident or not; -1 elsewhere
+double ownMemoryMB();            // Windows: least memory held by the program's own C++ objects since the last call; -1 elsewhere
 void shortPause();               // about 0.1 ms; an ordinary sleep takes up to 15.6 ms on Windows
 // If the program crashes, calls f with what happened and where, then ends with exit code 2. An empty f turns this off again.
 void onCrash(std::function<void(const std::string&)> f);
