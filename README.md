@@ -7,7 +7,7 @@ on your graphics card. Play it yourself, let it play itself, or use it to stress
 
 - 263 Vulkan tests in 12 sectors, from basic buffers to ray tracing, mesh shaders, matrix maths and full 3D scenes
 - 88 OpenCL tests in 6 sectors, from buffers and images to shared memory, SPIR-V kernels and subgroups
-- 109 Direct3D 11 tests in 7 sectors, for feature levels 9_1 to 11_1, from buffers and blending to tessellation, command lists and 3D scenes (Windows)
+- 112 Direct3D 11 tests in 7 sectors, for feature levels 9_1 to 11_1, from buffers and blending to tessellation, command lists and 3D scenes (Windows)
 - Vendor extensions from AMD, NVIDIA, Intel, Arm and Mesa, tested when your GPU offers them
 - Each result is read back from the GPU and compared with the expected value. "It didn't crash" is not a pass
 - Pass, fail and skip counts, with average FPS and GPU time for each feature
@@ -111,7 +111,7 @@ is left out (`-`) if the driver's clock proves wrong at the start. And
 | 1 Launch Bay | Buffers of every kind, constant buffers, mapping, copies, clears, state objects | 14 |
 | 2 Asteroid Belt | Drawing, culling, blending, depth, stencil, multiple targets, multisampling | 23 |
 | 3 Nebula | Samplers, mip levels, arrays, cubes, 3D, compressed textures, formats | 17 |
-| 4 Warp Gate | Compute, atomics, maths accuracy, geometry and tessellation shaders, stream output, pixel shader writes | 22 |
+| 4 Warp Gate | Compute, atomics, maths accuracy, geometry and tessellation shaders, stream output, pixel shader writes | 25 |
 | 5 Ion Storm | Queries, predication, deferred contexts, fences, conservative rasterization, tiled resources | 9 |
 | 6 Mothership | 3D scenes checked by a CPU ray caster, and the window's back buffer | 5 |
 | 7 Event Horizon | Drawing, textures, depth and 3D within the limits of feature level 9 | 19 |

@@ -10,6 +10,11 @@ static void capture(Env& e, const char* shader) {
     e.frame = [=, &e](Ctx c, float) { UINT z = 0; e.pc(c, {}); e.bind(c, a); c->SOSetTargets(1, b.GetAddressOf(), &z); c->Begin(q.Get()); c->Draw(3, 0); c->End(q.Get()); ID3D11Buffer* none = nullptr; c->SOSetTargets(1, &none, &z); e.begin(c, i); e.bind(c, p); c->IASetVertexBuffers(0, 1, b.GetAddressOf(), &stride, &z); c->DrawAuto(); };
     e.check = [=, &e] { auto v = e.data<float>(b.Get()); const float w[24] = {-1, 1, 0, 1, 1, 0, 0, 1, 3, 1, 0, 1, 0, 1, 0, 1, -1, -3, 0, 1, 0, 0, 1, 1}; for (int k = 0; k < 24; k++) e.expect(v[(size_t)k] == w[k], strf("captured value %d is %g, expected %g", k, v[(size_t)k], w[k])); auto r = e.result<D3D11_QUERY_DATA_SO_STATISTICS>(q.Get()); e.eq(r.NumPrimitivesWritten, 1ull, "primitives written"); e.expect(e.px(i)[at(2, 2)] != uBLACK, "DrawAuto drew nothing"); };   // the offset (0,1) moves the triangle up by one half screen
 }
+namespace {
+Buf counted(Env& e) { auto b = e.buf(16384, nullptr, 4, kSrv | kUav, 0, D3D11_BUFFER_UAV_FLAG_COUNTER); e.show(b); return b; }
+ComPtr<ID3D11Buffer> counts(Env& e) { return e.plain(std::vector<uint32_t>(4, 0xdeadu), D3D11_BIND_VERTEX_BUFFER); }   // a value no test expects, to tell "not written" from "zero"
+void startCount(Env& e, Ctx c, const Buf& o, const ComPtr<ID3D11ComputeShader>& s) { UINT z[4] = {}; c->ClearUnorderedAccessViewUint(o.u.Get(), z); e.pc(c, {}); c->CSSetShader(s.Get(), nullptr, 0); c->CSSetUnorderedAccessViews(0, 1, o.u.GetAddressOf(), z); }
+}
 DX_SUITE(4) {
 T.push_back({4, "compute_ids", "COMPUTE SHADER INDICES", {}, {}, [](Env& e) { simple(e, "ids", [](uint32_t i) { uint32_t x = i & 63, y = i >> 6; return x / 8 | y / 8 << 4 | (x & 7) << 8 | (y & 7) << 12 | ((y & 7) * 8 + (x & 7)) << 16; }, "group and thread index", 8, 8); }});
 T.push_back({4, "groupshared", "GROUPSHARED MEMORY", {}, {}, [](Env& e) { simple(e, "shared", [](uint32_t i) { return pat((i & ~63u) + 63 - (i & 63)); }, "values exchanged within a group"); }});
@@ -18,13 +23,27 @@ T.push_back({4, "atomics", "ATOMIC OPERATIONS", {}, {}, [](Env& e) {
     e.check = [=, &e] { auto v = e.data<uint32_t>(o); uint32_t x = 0; for (uint32_t i = 0; i < 4096; i++) x ^= i * 2654435761u; const uint32_t w[7] = {4096, 4095, 5, ~0u, x, 0xffff0000, 9}; const char* n[7] = {"add", "max", "min", "or", "xor", "and", "compare exchange"}; for (int k = 0; k < 7; k++) e.eq(v[(size_t)k], w[k], n[k]); e.grid(seen, [](uint32_t) { return ~0u; }, "each old value returned once"); };
 }});
 T.push_back({4, "append_consume", "APPEND AND CONSUME BUFFERS", {}, {}, [](Env& e) {
-    auto a = e.buf(16384, nullptr, 4, kSrv | kUav, 0, D3D11_BUFFER_UAV_FLAG_APPEND), o = e.out(), n = e.buf(16); auto sa = e.cs("append"), sc = e.cs("consume");
-    e.frame = [=, &e](Ctx c, float) { UINT z[4] = {}; c->ClearUnorderedAccessViewUint(o.u.Get(), z); UINT first = 0; c->CSSetUnorderedAccessViews(0, 1, a.u.GetAddressOf(), &first); e.go(c, sa, {a.u.Get()}); c->CopyStructureCount(n.b.Get(), 4, a.u.Get()); e.go(c, sc, {a.u.Get(), o.u.Get()}, {}, 16); c->CopyStructureCount(n.b.Get(), 8, a.u.Get()); };
-    e.check = [=, &e] { auto v = e.data<uint32_t>(n); e.eq(v[1], 1024u, "elements appended"); e.eq(v[2], 0u, "elements left after consuming"); e.grid(o, [](uint32_t i) { return i & 3 ? 0u : ~0u; }, "consumed values"); };
+    auto a = e.buf(16384, nullptr, 4, kSrv | kUav, 0, D3D11_BUFFER_UAV_FLAG_APPEND), o = e.out(); auto n = counts(e); auto sa = e.cs("append"), sc = e.cs("consume");
+    e.frame = [=, &e](Ctx c, float) { UINT z[4] = {}; c->ClearUnorderedAccessViewUint(o.u.Get(), z); e.pc(c, {}); ID3D11UnorderedAccessView* u[2] = {a.u.Get(), o.u.Get()}; c->CSSetUnorderedAccessViews(0, 2, u, z); c->CSSetShader(sa.Get(), nullptr, 0); c->Dispatch(64, 1, 1); c->CopyStructureCount(n.Get(), 0, a.u.Get()); c->CSSetShader(sc.Get(), nullptr, 0); c->Dispatch(16, 1, 1); c->CopyStructureCount(n.Get(), 4, a.u.Get()); };
+    e.check = [=, &e] { e.grid(o, [](uint32_t i) { return i & 3 ? 0u : ~0u; }, "consumed values"); auto v = e.data<uint32_t>(n.Get()); e.eq(v[0], 1024u, "elements appended"); e.eq(v[1], 0u, "elements left after consuming"); };
 }});
+// The hidden counter of a buffer view, in the usual way and then with one unusual step each.
 T.push_back({4, "uav_counter", "BUFFER COUNTERS", {}, {}, [](Env& e) {
-    auto o = e.buf(16384, nullptr, 4, kSrv | kUav, 0, D3D11_BUFFER_UAV_FLAG_COUNTER), n = e.buf(16); e.show(o); auto s = e.cs("counter"); e.frame = [=, &e](Ctx c, float) { UINT z = 0, k[4] = {}; c->ClearUnorderedAccessViewUint(o.u.Get(), k); c->CSSetUnorderedAccessViews(0, 1, o.u.GetAddressOf(), &z); e.go(c, s, {o.u.Get()}); c->CopyStructureCount(n.b.Get(), 0, o.u.Get()); };
-    e.check = [=, &e] { e.eq(e.data<uint32_t>(n)[0], 4096u, "counter"); e.grid(o, pat, "slots handed out"); };
+    auto o = counted(e); auto n = counts(e); auto s = e.cs("counter"); e.frame = [=, &e](Ctx c, float) { startCount(e, c, o, s); c->Dispatch(64, 1, 1); c->CopyStructureCount(n.Get(), 0, o.u.Get()); };
+    e.check = [=, &e] { e.grid(o, pat, "slots handed out"); e.eq(e.data<uint32_t>(n.Get())[0], 4096u, "counter"); };
+}});
+T.push_back({4, "counter_to_structured", "COUNTER TO STRUCTURED BUFFER", {}, {}, [](Env& e) {
+    auto o = counted(e), n = e.buf(16); e.show(o); auto s = e.cs("counter"); e.frame = [=, &e](Ctx c, float) { startCount(e, c, o, s); c->Dispatch(64, 1, 1); c->CopyStructureCount(n.b.Get(), 4, o.u.Get()); };
+    e.check = [=, &e] { e.grid(o, pat, "slots handed out"); e.eq(e.data<uint32_t>(n)[1], 4096u, "counter copied to a structured buffer"); };
+}});
+T.push_back({4, "counter_after_unbind", "COUNTER KEPT WHEN UNBOUND", {}, {}, [](Env& e) {
+    auto o = counted(e); auto n = counts(e); auto s = e.cs("counter");
+    e.frame = [=, &e](Ctx c, float) { UINT keep = ~0u; ID3D11UnorderedAccessView* none = nullptr; startCount(e, c, o, s); c->Dispatch(32, 1, 1); c->CSSetUnorderedAccessViews(0, 1, &none, &keep); c->CopyStructureCount(n.Get(), 0, o.u.Get()); c->CSSetUnorderedAccessViews(0, 1, o.u.GetAddressOf(), &keep); c->Dispatch(32, 1, 1); c->CopyStructureCount(n.Get(), 4, o.u.Get()); };
+    e.check = [=, &e] { e.grid(o, pat, "slots handed out"); auto v = e.data<uint32_t>(n.Get()); e.eq(v[0], 2048u, "counter read while unbound"); e.eq(v[1], 4096u, "counter after binding again"); };
+}});
+T.push_back({4, "counter_bound_twice", "COUNTER BOUND TWICE", {}, {}, [](Env& e) {
+    auto o = counted(e); auto n = counts(e); auto s = e.cs("counter"); e.frame = [=, &e](Ctx c, float) { UINT keep = ~0u; startCount(e, c, o, s); c->CSSetUnorderedAccessViews(0, 1, o.u.GetAddressOf(), &keep); c->Dispatch(64, 1, 1); c->CopyStructureCount(n.Get(), 0, o.u.Get()); };
+    e.check = [=, &e] { e.grid(o, pat, "slots handed out"); e.eq(e.data<uint32_t>(n.Get())[0], 4096u, "counter"); };
 }});
 T.push_back({4, "dispatch_indirect", "INDIRECT DISPATCH", {}, {}, [](Env& e) {
     auto a = e.plain(std::vector<uint32_t>{9, 9, 9, 32, 1, 1}, D3D11_BIND_VERTEX_BUFFER, D3D11_RESOURCE_MISC_DRAWINDIRECT_ARGS); auto o = e.out(); auto s = e.cs("pat");
