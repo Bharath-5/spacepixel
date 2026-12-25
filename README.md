@@ -444,9 +444,10 @@ minutes, with no sign of levelling off and no wrong results. The program's own d
 held outside it. On the Intel GPU of the same laptop, the same program stayed flat (777 to 808 MB in 10 minutes and more
 `memory` jobs), which points to the NVIDIA driver. The same kind of run with Vulkan stays flat.
 
-`repro/d3d11_memory_growth.cpp` shows it without SpacePixel. Clearing a 16 MB buffer, copying it in 64 pieces and reading it
-back costs 5 to 11 KB per round on NVIDIA. New or reused staging buffers make no difference, 1 MB textures do not grow, and
-closing the device gives the memory back. On the laptop's Intel UHD GPU (31.0.101.4502) every phase stays flat. One of two
+`repro/d3d11_memory_growth.cpp` shows it without SpacePixel. The growth needs
+copies between two GPU buffers: 0.3 KB per round for one 16 MB `CopySubresourceRegion`, 2.8 KB for 64 pieces, 5.5 KB for 256.
+Clearing or reading back alone does not grow, but all three together cost 16 KB per round. New or reused staging buffers and
+the number of threads make no real difference. The memory returns after the device is closed. On the laptop's Intel UHD GPU (31.0.101.4502) every phase stays flat. One of two
 runs there stopped with `DXGI_ERROR_DEVICE_REMOVED`; the reason is not known, and the program now prints it.
 
 `CopyStructureCount` writes nothing on Windows if the destination is a structured buffer, although Microsoft's
