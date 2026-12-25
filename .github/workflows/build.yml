@@ -41,6 +41,14 @@ jobs:
     name: windows-${{ matrix.arch }}
     steps:
       - uses: actions/checkout@v4
+      - name: Build the stand-alone program with the command from its first lines
+        if: matrix.arch == 'x64'
+        shell: cmd
+        run: |
+          for /f "usebackq delims=" %%i in (`"%ProgramFiles(x86)%\Microsoft Visual Studio\Installer\vswhere.exe" -latest -property installationPath`) do call "%%i\VC\Auxiliary\Build\vcvars64.bat"
+          mkdir "%RUNNER_TEMP%\repro" && cd /d "%RUNNER_TEMP%\repro" && copy "%GITHUB_WORKSPACE%\repro\d3d11_memory_growth.cpp" . || exit /b 1
+          cl /std:c++17 /O2 /EHsc d3d11_memory_growth.cpp || exit /b 1
+          d3d11_memory_growth.exe "basic render" 2 || exit /b 1
       - name: Vulkan SDK (shader tools)
         shell: pwsh
         run: |
