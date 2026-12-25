@@ -41,7 +41,7 @@ private:
     // State pattern: each phase has one handler, called once per 60 Hz tick.
     enum class Phase { Next, Warp, Window, Rest, BossWait, Victory };
     void loop();
-    [[noreturn]] void stalled();                 // called on the watchdog thread
+    [[noreturn]] void giveUp(const std::string& why); [[noreturn]] void stalled();                 // called on the watchdog thread
     void fillTotals();
     void tick();
     void next(); void beginTest(); void endWindow();

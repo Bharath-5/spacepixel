@@ -126,7 +126,7 @@ Stress::Stress(Vk& vk) {
     }
     std::vector<StressPool::JobInfo> info; for (auto& k : kKinds) info.push_back({k.id, k.name});
     if (vk.opt.fillMemory) { hold(vk); info.push_back({"fill", strf("%zu MB of GPU memory held, checked in turn", held_.blocks.size() * 32)}); }
-    pool_ = std::make_unique<StressPool>(std::move(info), [this, &vk](unsigned w) { return std::make_unique<VkWorker>(vk, load_, held_, w); });
+    pool_ = std::make_unique<StressPool>(std::move(info), [this, &vk](unsigned w) { return std::make_unique<VkWorker>(vk, load_, held_, w); }, vk.opt.test);
 }
 
 static bool budget(const Vk& vk, VkPhysicalDeviceMemoryBudgetPropertiesEXT& b, VkPhysicalDeviceMemoryProperties& m) {

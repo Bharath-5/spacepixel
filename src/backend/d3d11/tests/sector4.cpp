@@ -27,14 +27,10 @@ T.push_back({4, "append_consume", "APPEND AND CONSUME BUFFERS", {}, {}, [](Env& 
     e.frame = [=, &e](Ctx c, float) { UINT z[4] = {}; c->ClearUnorderedAccessViewUint(o.u.Get(), z); e.pc(c, {}); ID3D11UnorderedAccessView* u[2] = {a.u.Get(), o.u.Get()}; c->CSSetUnorderedAccessViews(0, 2, u, z); c->CSSetShader(sa.Get(), nullptr, 0); c->Dispatch(64, 1, 1); c->CopyStructureCount(n.Get(), 0, a.u.Get()); c->CSSetShader(sc.Get(), nullptr, 0); c->Dispatch(16, 1, 1); c->CopyStructureCount(n.Get(), 4, a.u.Get()); };
     e.check = [=, &e] { e.grid(o, [](uint32_t i) { return i & 3 ? 0u : ~0u; }, "consumed values"); auto v = e.data<uint32_t>(n.Get()); e.eq(v[0], 1024u, "elements appended"); e.eq(v[1], 0u, "elements left after consuming"); };
 }});
-// The hidden counter of a buffer view, in the usual way and then with one unusual step each.
+// The hidden counter of a buffer view, in the usual way and then with one unusual step each. Always copied to an ordinary buffer: Windows ignores a copy to a structured one.
 T.push_back({4, "uav_counter", "BUFFER COUNTERS", {}, {}, [](Env& e) {
     auto o = counted(e); auto n = counts(e); auto s = e.cs("counter"); e.frame = [=, &e](Ctx c, float) { startCount(e, c, o, s); c->Dispatch(64, 1, 1); c->CopyStructureCount(n.Get(), 0, o.u.Get()); };
     e.check = [=, &e] { e.grid(o, pat, "slots handed out"); e.eq(e.data<uint32_t>(n.Get())[0], 4096u, "counter"); };
-}});
-T.push_back({4, "counter_to_structured", "COUNTER TO STRUCTURED BUFFER", {}, {}, [](Env& e) {
-    auto o = counted(e), n = e.buf(16); e.show(o); auto s = e.cs("counter"); e.frame = [=, &e](Ctx c, float) { startCount(e, c, o, s); c->Dispatch(64, 1, 1); c->CopyStructureCount(n.b.Get(), 4, o.u.Get()); };
-    e.check = [=, &e] { e.grid(o, pat, "slots handed out"); e.eq(e.data<uint32_t>(n)[1], 4096u, "counter copied to a structured buffer"); };
 }});
 T.push_back({4, "counter_after_unbind", "COUNTER KEPT WHEN UNBOUND", {}, {}, [](Env& e) {
     auto o = counted(e); auto n = counts(e); auto s = e.cs("counter");

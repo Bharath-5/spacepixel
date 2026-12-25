@@ -19,7 +19,8 @@ static volatile std::sig_atomic_t gStop = 0;
 static void usage() {
     std::printf("SpacePixel - a space shooter that validates graphics features as you play\n"
         "  --demo              play itself start to finish, print the summary and exit\n"
-        "  --stability MIN     stress the GPU from several threads for MIN minutes and check every result\n"
+        "  --stability MIN     stress the GPU from several threads for MIN minutes and check every result;\n"
+        "                      --test JOB runs one kind of work only, for example churn\n"
         "  --fill-memory PCT   with --stability: also fill PCT%% of the free GPU memory (1-90) and keep checking it\n"
         "  --bench             measure the speed of each kind of GPU work (no window); --test ID measures one\n"
         "  --baseline PATH     with --bench: results folder of an earlier run; exit code 1 if something got slower\n"
@@ -73,7 +74,7 @@ static bool parse(int c, char** v, Options& o) {
         if (++i >= c) throw std::runtime_error(a + " needs a value");
         try { f->second(v[i]); } catch (std::logic_error&) { throw std::runtime_error("bad value for " + a + ": " + v[i]); }
     }
-    if (o.stability > 0 && (o.sector || !o.test.empty() || o.nogame || o.list || !o.record.empty())) throw std::runtime_error("--stability runs its own workload; it cannot be combined with --sector, --test, --tests-only, --list or --record");
+    if (o.stability > 0 && (o.sector || o.nogame || o.list || !o.record.empty())) throw std::runtime_error("--stability runs its own workload; it cannot be combined with --sector, --tests-only, --list or --record");
     if (o.bench && (o.sector || o.nogame || o.list || o.validate || o.stability > 0 || !o.record.empty())) throw std::runtime_error("--bench runs its own workload; it cannot be combined with --sector, --tests-only, --list, --validate, --stability or --record");
     if (o.fillMemory && (!(o.stability > 0) || o.api == "opencl")) throw std::runtime_error("--fill-memory needs --stability, with --api vulkan or d3d11");
     if (!o.baseline.empty() && !o.bench) throw std::runtime_error("--baseline needs --bench; to compare finished runs use --compare OLD NEW");

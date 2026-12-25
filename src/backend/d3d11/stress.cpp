@@ -111,6 +111,6 @@ Stress::Stress(Dx& dx) {
     }
     std::vector<StressPool::JobInfo> info; for (auto& k : kKinds) info.push_back({k.id, k.name});
     if (dx.opt.fillMemory) { hold(dx); info.push_back({"fill", strf("%zu MB of GPU memory held, checked in turn", held_.blocks.size() * 32)}); }
-    pool_ = std::make_unique<StressPool>(std::move(info), [this, &dx](unsigned) { return std::make_unique<DxWorker>(dx, load_, held_); });
+    pool_ = std::make_unique<StressPool>(std::move(info), [this, &dx](unsigned) { return std::make_unique<DxWorker>(dx, load_, held_); }, dx.opt.test);
 }
 }

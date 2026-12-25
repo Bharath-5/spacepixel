@@ -2,6 +2,7 @@
 #include "harness/bench.h"
 #include "harness/stability.h"
 #include "game/sectors.h"
+#include <csignal>
 #include <filesystem>
 #include <fstream>
 #include <iterator>
@@ -24,7 +25,7 @@ struct Fake : Backend {
     const std::vector<TestInfo>& tests() const override { return t; }
     std::string act(int i) { auto f = s.act.find(t[(size_t)i].id); return f == s.act.end() ? "" : f->second; }
     std::string skipReason(int i) override { return act(i) == "unsupported" ? "no feature" : ""; }
-    void run(const char* when) { if (cur == std::string("fail-") + when) throw std::runtime_error("boom"); if (cur == std::string("lost-") + when) throw DeviceLost("lost"); if (cur == std::string("hang-") + when) throw DeviceHung("hung"); if (cur == std::string("block-") + when) for (;;) std::this_thread::sleep_for(std::chrono::hours(1)); }
+    void run(const char* when) { if (cur == std::string("fail-") + when) throw std::runtime_error("boom"); if (cur == std::string("lost-") + when) throw DeviceLost("lost"); if (cur == std::string("crash-") + when) { std::fflush(nullptr); std::raise(SIGSEGV); } if (cur == std::string("hang-") + when) throw DeviceHung("hung"); if (cur == std::string("block-") + when) for (;;) std::this_thread::sleep_for(std::chrono::hours(1)); }
     void beginTest(int i) override { cur = act(i); if (cur == "skip") throw SkipTest("found late"); run("begin"); }
     void endTest() override { run("end"); cur.clear(); }
     void abortTest() override { s.aborts++; bool h = cur == "fail-then-hang"; cur.clear(); if (h) throw DeviceHung("cleanup hung"); }
@@ -96,6 +97,11 @@ int main() {
       pid_t c = fork(); if (!c) { p.demo = true; p.ticks = 20; FakeHost h(1 / 50.); Runner r(p, [&](bool) { return std::make_unique<Fake>(s); }, h); std::_Exit(r.run() + 50); }
       int w = 0; waitpid(c, &w, 0); CHECK(WIFEXITED(w) && WEXITSTATUS(w) == kError); std::string t; for (auto& d : std::filesystem::directory_iterator("runner_test_stall")) t = slurp(d.path().string() + "/summary.txt");
       CHECK(t.find("never returned") != t.npos && t.find("PASS 4   FAIL 1") != t.npos); }
+    // A crash inside a test: the results so far are reported, with the name of the test.
+    { Script s; s.act = {{"t4", "crash-render"}}; Options p; std::fflush(stdout); std::filesystem::remove_all("runner_test_stall"); p.out = "runner_test_stall";
+      pid_t c = fork(); if (!c) { p.demo = true; p.ticks = 20; FakeHost h(1 / 50.); Runner r(p, [&](bool) { return std::make_unique<Fake>(s); }, h); std::_Exit(r.run() + 50); }
+      int w = 0; waitpid(c, &w, 0); std::string t; for (auto& d : std::filesystem::directory_iterator("runner_test_stall")) t = slurp(d.path().string() + "/summary.txt");
+      if (WIFEXITED(w)) { CHECK(WEXITSTATUS(w) == kError && t.find("crashed: invalid memory access") != t.npos && t.find("--skip t4") != t.npos && t.find("PASS 4   FAIL 1") != t.npos); } }
 #endif
     { Script s; Options p; p.test = "nope"; bool threw = false; try { go(s, p); } catch (std::exception&) { threw = true; } CHECK(threw); }
     // Stability runs: time limit, wrong results, a lost device, a job that never finishes, and an early exit.

@@ -64,7 +64,7 @@ struct ImgDesc {
 };
 struct Img { VkImage i{}; VkImageView v{}; VkDeviceMemory m{}; ImgDesc d; VkImageAspectFlags a = 0; VkImageSubresourceRange range() const { return {a, 0, d.mips, 0, d.layers}; } };
 struct PC { float t = 0, x = 0, y = 0, z = 0; uint32_t a = 0, b = 0, c = 0, d = 0; float v[4] = {}; VkDeviceAddress p[4] = {}; };
-struct Write { uint32_t binding; VkDescriptorType type; VkDescriptorBufferInfo buf{}; VkDescriptorImageInfo img{}; VkBufferView tex{}; const void* next = nullptr; std::vector<VkDescriptorImageInfo> imgs{}; std::vector<VkDescriptorBufferInfo> bufs{};
+struct Write { uint32_t binding; VkDescriptorType type; VkDescriptorBufferInfo buf{}; VkDescriptorImageInfo img{}; VkBufferView tex{}; const void* next = nullptr; std::vector<VkDescriptorImageInfo> imgs{}; std::vector<VkDescriptorBufferInfo> bufs{}; std::shared_ptr<void> keep{};   // keep: owns what `next` points to
     uint32_t count() const { return (uint32_t)std::max<size_t>(1, std::max(imgs.size(), bufs.size())); } };
 Write sb(uint32_t b, const Buf&); Write ub(uint32_t b, const Buf&);
 Write tx(uint32_t b, const Img&, VkSampler); Write si(uint32_t b, const Img&);

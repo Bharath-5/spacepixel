@@ -22,8 +22,16 @@ T.push_back({5, "pipeline_statistics", "PIPELINE STATISTICS", {}, {}, [](Env& e)
 }});
 T.push_back({5, "timestamps", "TIMESTAMP QUERIES", {}, {}, [](Env& e) {
     auto o = e.buf(262144), pic = e.out(); auto s = e.cs("st_hash"), ps = e.cs("pat"); auto dis = e.query(D3D11_QUERY_TIMESTAMP_DISJOINT), a = e.query(D3D11_QUERY_TIMESTAMP), m = e.query(D3D11_QUERY_TIMESTAMP), b = e.query(D3D11_QUERY_TIMESTAMP);
-    e.frame = [=, &e](Ctx c, float t) { PC p; p.a = 1; PC q; q.a = 512; c->Begin(dis.Get()); c->End(a.Get()); e.go(c, s, {o.u.Get()}, {}, 1024, 1, 1, p); c->End(m.Get()); for (int k = 0; k < 4; k++) e.go(c, s, {o.u.Get()}, {}, 1024, 1, 1, q); c->End(b.Get()); c->End(dis.Get()); PC r; r.a = shift(t); e.go(c, ps, {pic.u.Get()}, {}, 64, 1, 1, r); };
-    e.check = [=, &e] { auto d = e.result<D3D11_QUERY_DATA_TIMESTAMP_DISJOINT>(dis.Get()); UINT64 x = e.result<UINT64>(a.Get()), y = e.result<UINT64>(m.Get()), z = e.result<UINT64>(b.Get()); if (!e.inject && d.Disjoint) return; e.expect(d.Frequency > 1000 && d.Frequency < 1000000000000ull, "implausible clock frequency"); e.expect(x <= y && y < z, "timestamps are not in order"); e.expect(z - y > y - x, strf("2048 times the work took %llu ticks, the small part %llu", (unsigned long long)(z - y), (unsigned long long)(y - x))); };
+    auto work = [=, &e](Ctx c, uint32_t rounds) { PC p; p.a = 1; PC q; q.a = rounds; e.go(c, s, {o.u.Get()}, {}, 1024, 1, 1, p); c->Begin(dis.Get()); c->End(a.Get()); e.go(c, s, {o.u.Get()}, {}, 1024, 1, 1, p); c->End(m.Get()); for (int k = 0; k < 4; k++) e.go(c, s, {o.u.Get()}, {}, 1024, 1, 1, q); c->End(b.Get()); c->End(dis.Get()); };   // the first one is not timed: it may include waking the GPU
+    e.frame = [=, &e](Ctx c, float t) { work(c, 512); PC r; r.a = shift(t); e.go(c, ps, {pic.u.Get()}, {}, 64, 1, 1, r); };
+    e.check = [=, &e] {
+        for (uint32_t rounds = 512;; rounds *= 4) {              // a fast GPU does 2048 times almost nothing in no time: then the work must grow
+            if (rounds > 512) e.run([&](Ctx c) { work(c, rounds); });
+            auto d = e.result<D3D11_QUERY_DATA_TIMESTAMP_DISJOINT>(dis.Get()); UINT64 x = e.result<UINT64>(a.Get()), y = e.result<UINT64>(m.Get()), z = e.result<UINT64>(b.Get()); if (!e.inject && d.Disjoint) return;
+            e.expect(d.Frequency > 1000 && d.Frequency < 1000000000000ull, "implausible clock frequency"); e.expect(x <= y && y < z, "timestamps are not in order"); if (z - y > y - x) return;
+            if (rounds >= 32768) return e.expect(false, strf("%u times the work took %llu ticks, the small part %llu", rounds * 4, (unsigned long long)(z - y), (unsigned long long)(y - x)));
+        }
+    };
 }});
 T.push_back({5, "command_lists", "DEFERRED CONTEXTS", {}, {}, [](Env& e) {
     ComPtr<ID3D11DeviceContext> d; HR(e.dev->CreateDeferredContext(0, &d)); auto i = e.target(); auto p = e.pipe("quad", "color"); e.blend(p, [](auto& x) { auto& t = x.RenderTarget[0]; t.BlendEnable = TRUE; t.DestBlend = D3D11_BLEND_ONE; }); Ctx c = d.Get(); c->OMSetRenderTargets(1, i.t.GetAddressOf(), nullptr); e.viewport(c, 64, 64); e.bind(c, p); quad(e, c, rect(16, 16, 48, 48, {.2f, 0, .2f, 1})); ComPtr<ID3D11CommandList> l; HR(c->FinishCommandList(FALSE, &l));

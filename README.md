@@ -7,7 +7,7 @@ on your graphics card. Play it yourself, let it play itself, or use it to stress
 
 - 263 Vulkan tests in 12 sectors, from basic buffers to ray tracing, mesh shaders, matrix maths and full 3D scenes
 - 88 OpenCL tests in 6 sectors, from buffers and images to shared memory, SPIR-V kernels and subgroups
-- 112 Direct3D 11 tests in 7 sectors, for feature levels 9_1 to 11_1, from buffers and blending to tessellation, command lists and 3D scenes (Windows)
+- 111 Direct3D 11 tests in 7 sectors, for feature levels 9_1 to 11_1, from buffers and blending to tessellation, command lists and 3D scenes (Windows)
 - Vendor extensions from AMD, NVIDIA, Intel, Arm and Mesa, tested when your GPU offers them
 - Each result is read back from the GPU and compared with the expected value. "It didn't crash" is not a pass
 - Pass, fail and skip counts, with average FPS and GPU time for each feature
@@ -111,7 +111,7 @@ is left out (`-`) if the driver's clock proves wrong at the start. And
 | 1 Launch Bay | Buffers of every kind, constant buffers, mapping, copies, clears, state objects | 14 |
 | 2 Asteroid Belt | Drawing, culling, blending, depth, stencil, multiple targets, multisampling | 23 |
 | 3 Nebula | Samplers, mip levels, arrays, cubes, 3D, compressed textures, formats | 17 |
-| 4 Warp Gate | Compute, atomics, maths accuracy, geometry and tessellation shaders, stream output, pixel shader writes | 25 |
+| 4 Warp Gate | Compute, atomics, maths accuracy, geometry and tessellation shaders, stream output, pixel shader writes | 24 |
 | 5 Ion Storm | Queries, predication, deferred contexts, fences, conservative rasterization, tiled resources | 9 |
 | 6 Mothership | 3D scenes checked by a CPU ray caster, and the window's back buffer | 5 |
 | 7 Event Horizon | Drawing, textures, depth and 3D within the limits of feature level 9 | 19 |
@@ -140,6 +140,8 @@ shared by all work-items). With `--api d3d11`, `lists` takes the place of `sync`
 The work per job is scaled to your GPU at the start. The report shows FPS and memory over time and ends in **STABLE**
 or **UNSTABLE**. It warns, without failing, if the game's FPS or the speed of the jobs drops by more than a quarter (often
 heat), or if the program's memory or its GPU memory keeps growing. Small leaks only show in runs of ten minutes or more.
+
+`--test JOB` runs a single kind of work, for example `--stability 5 --test churn`. That shows which one leaks or slows down.
 
 `--fill-memory PCT` also fills that share of the free GPU memory (1 to 90%) and rechecks it in turn, 32 MB at a time, with
 Vulkan and Direct3D 11. This finds damage in memory that smaller tests never touch. Start low on an integrated GPU: it
@@ -425,9 +427,9 @@ hundreds of milliseconds. GPU times are therefore left out of OpenCL reports the
 `suggested_size` fails on PoCL 7.2 (CPU). `clGetKernelSuggestedLocalWorkSizeKHR` always writes three values, even for a
 one-dimensional range, and so overwrites the caller's memory. The test gives it spare room and checks it.
 
-`counter_to_structured` fails on WARP (Direct3D 11, Windows on x64, x86 and ARM64). `CopyStructureCount` writes nothing if
-the destination is a structured buffer, although Microsoft's documentation allows every buffer that other copies can write
-to. Copying to an ordinary buffer works. Not yet tried on a real GPU, so this may also come from Direct3D itself.
+`CopyStructureCount` writes nothing on Windows if the destination is a structured buffer, although Microsoft's
+documentation does not forbid it. WARP and NVIDIA (RTX 3050, 610.91) behave the same, so this is Direct3D itself and not a
+driver fault. The tests copy to an ordinary buffer.
 
 Direct3D 11 on Linux, with Wine 11.23 and Mesa 26.3.3 on Intel HD 530. All of these are faults of the translation layers:
 

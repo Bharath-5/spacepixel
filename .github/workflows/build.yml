@@ -61,12 +61,32 @@ jobs:
             if (!$code) { return }
             $script:bad++; echo "::error title=$name exited with ${code}::$(($log | Select-String '\] FAIL|FAILED|^error|STOPPED' | ForEach-Object { "$_".Trim() }) -join '%0A')"
           }
-          foreach ($level in '9_1', '9_2', '9_3', '10_0', '10_1', '11_0', '11_1') { Check $level --feature-level $level --headless --tests-only --window-ticks 2 --allow-fail counter_to_structured }   # see README, known driver issues
+          foreach ($level in '9_1', '9_2', '9_3', '10_0', '10_1', '11_0', '11_1') { Check $level --feature-level $level --headless --tests-only --window-ticks 2 }
           Check window --sector 6 --tests-only --window-ticks 10
           Check stability --headless --stability 0.2 --fill-memory 5
           Check bench --bench --bench-seconds 0.3
           exit $script:bad
         env: { EXE: ./build/Release/spacepixel.exe }
+      - name: Vulkan tests on lavapipe   # Mesa's CPU driver: finds faults that only appear with Microsoft's compiler
+        if: ${{ !cancelled() && matrix.arch != 'arm64' }}
+        run: |
+          function Get-Checked($url, $file, $sha) { curl.exe -sSfL -o $file $url; if ((Get-FileHash $file).Hash -ne $sha) { throw "$file has the wrong checksum" } }
+          Get-Checked "https://github.com/pal1000/mesa-dist-win/releases/download/26.3.3/mesa3d-26.3.3-release-msvc.7z" mesa.7z 13e1eac06eae95235d9fc539479e76249aae620073db2a9f3724c25a4d92f48c
+          Get-Checked "https://sdk.lunarg.com/sdk/download/$env:SDK/windows/VulkanRT-X64-$env:SDK-Components.zip" loader.zip c6da9e9a9cd77302e93fa4d1c5e1bbe7587abad80108d5dbebebe0d9ee9dd82f
+          7z x -y -omesa mesa.7z "$env:ARCH/*" | Out-Null; 7z e -y -obuild/Release loader.zip "*/$env:ARCH/vulkan-1.dll" | Out-Null
+          $key = if ($env:ARCH -eq 'x86') { 'HKLM:\SOFTWARE\WOW6432Node\Khronos\Vulkan\Drivers' } else { 'HKLM:\SOFTWARE\Khronos\Vulkan\Drivers' }
+          New-Item -Force $key | Out-Null; New-ItemProperty $key -Name (Get-Item "mesa/$env:ARCH/lvp_icd.*.json").FullName -Value 0 -PropertyType DWord -Force | Out-Null
+          $script:bad = 0
+          function Check($name) {
+            ./build/Release/spacepixel.exe --device lavapipe @args --out results/$name 2>&1 | Tee-Object -Variable log; $code = $LASTEXITCODE
+            echo "::notice title=${name}::$(($log | Select-String '^PASS|\] SKIPPED|^RESULT|^ Overall' | ForEach-Object { "$_".Trim() -replace '%', '%25' }) -join '%0A')"
+            if ($code) { $script:bad++; echo "::error title=$name exited with ${code}::$(($log | Select-String '\] FAIL|FAILED|^error|STOPPED|CRASH' | ForEach-Object { "$_".Trim() }) -join '%0A')" }
+          }
+          Check vulkan --headless --tests-only --window-ticks 2 --allow-fail solid_rect
+          Check vulkan-stability --headless --stability 0.2
+          Check vulkan-bench --bench --bench-seconds 0.3
+          exit $script:bad
+        env: { ARCH: "${{ matrix.arch }}" }
       - uses: actions/upload-artifact@v4
         if: ${{ !cancelled() }}   # also when a test failed
         with:
@@ -95,7 +115,7 @@ jobs:
             if (!$code) { return }
             $script:bad++; echo "::error title=$name exited with ${code}::$(($log | Select-String '\] FAIL|FAILED|^error|STOPPED' | ForEach-Object { "$_".Trim() }) -join '%0A')"
           }
-          foreach ($level in '9_1', '9_2', '9_3', '10_0', '10_1', '11_0', '11_1') { Check $level --feature-level $level --headless --tests-only --window-ticks 2 --allow-fail counter_to_structured }   # see README, known driver issues
+          foreach ($level in '9_1', '9_2', '9_3', '10_0', '10_1', '11_0', '11_1') { Check $level --feature-level $level --headless --tests-only --window-ticks 2 }
           Check window --sector 6 --tests-only --window-ticks 10
           Check stability --headless --stability 0.2 --fill-memory 5
           Check bench --bench --bench-seconds 0.3

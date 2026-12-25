@@ -31,6 +31,9 @@ int Runner::run() {
     rep_->line("%zu tests, results in %s", order_.size(), rep_->dir().c_str());
     start_ = host_.now();
     dog_ = std::make_unique<Watchdog>(opt_.stallLimit > 0 ? opt_.stallLimit : 2 * opt_.gpuTimeout + 10, [this] { stalled(); });
+    onCrash([this](const std::string& what) {   // where the driver or a test brings the whole program down, the results so far still count
+        std::string id = active_ ? rec().info.id : ""; giveUp("the program crashed: " + what + (id.empty() ? "" : "; use --skip " + id + " to test the rest"));
+    });
     try { loop(); }
     catch (std::exception& e) { res_.fatal = e.what(); rep_->line("Run stopped: %s", e.what()); if (active_) finish(Status::Fail, res_.fatal); }
     if (active_) { active_ = false; try { be_->abortTest(); } catch (std::exception&) {} }
@@ -40,7 +43,7 @@ int Runner::run() {
     for (auto& r : res_.rec) if (r.status == Status::Fail && !listed(opt_.allowFail, r.info.id)) rc = kTestFailed;
     if (!res_.fatal.empty()) rc = kError;
     exit_ = rc;
-    be_.reset(); dog_.reset();                   // the watchdog also covers shutting the device down
+    be_.reset(); dog_.reset(); onCrash({});      // the watchdog also covers shutting the device down
     return rc;
 }
 void Runner::fillTotals() {
@@ -50,7 +53,11 @@ void Runner::fillTotals() {
 void Runner::stalled() {
     if (int rc = exit_; rc >= 0) std::_Exit(rc);
     // The main thread is stuck inside the driver, so nothing else touches this state any more.
-    res_.fatal = "a graphics driver call never returned";
+    giveUp("a graphics driver call never returned");
+}
+// Reports what is known and ends the process, because the normal flow cannot go on.
+void Runner::giveUp(const std::string& why) {
+    res_.fatal = why;
     rep_->line("Run stopped: %s", res_.fatal.c_str());
     if (active_) finish(Status::Fail, res_.fatal);
     fillTotals(); rep_->finish(res_); std::fflush(nullptr); std::_Exit(kError);

@@ -73,6 +73,6 @@ Stress::Stress(Cl& cl) {
     pool_ = std::make_unique<StressPool>(std::move(info), [this, &cl, hang](unsigned w) -> std::unique_ptr<StressPool::Worker> {
         if (hang && w == 0) { auto e = mk([&](cl_int* r) { return clCreateUserEvent(cl.ctx, r); }); cl.wait(e); }   // an event nobody completes
         return std::make_unique<ClWorker>(cl, load_);
-    });
+    }, cl.opt.test);
 }
 }
