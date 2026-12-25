@@ -447,7 +447,8 @@ held outside it. On the Intel GPU of the same laptop, the same program stayed fl
 `repro/d3d11_memory_growth.cpp` shows it without SpacePixel. The growth needs
 copies between two GPU buffers: 0.3 KB per round for one 16 MB `CopySubresourceRegion`, 2.8 KB for 64 pieces, 5.5 KB for 256.
 Clearing or reading back alone does not grow, but all three together cost 16 KB per round. New or reused staging buffers and
-the number of threads make no real difference. The memory returns after the device is closed. On the laptop's Intel UHD GPU (31.0.101.4502) every phase stays flat. One of two
+the number of threads make no real difference. The memory returns after the device is closed. Driver 621.47 behaves the
+same (3.0 KB for 64 pieces, 3.5 KB for 256, 12 to 17 KB for all three). On the laptop's Intel UHD GPU (31.0.101.4502) every phase stays flat. One of two
 runs there stopped with `DXGI_ERROR_DEVICE_REMOVED`; the reason is not known, and the program now prints it.
 
 `CopyStructureCount` writes nothing on Windows if the destination is a structured buffer, although Microsoft's
