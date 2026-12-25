@@ -427,6 +427,9 @@ hundreds of milliseconds. GPU times are therefore left out of OpenCL reports the
 `suggested_size` fails on PoCL 7.2 (CPU). `clGetKernelSuggestedLocalWorkSizeKHR` always writes three values, even for a
 one-dimensional range, and so overwrites the caller's memory. The test gives it spare room and checks it.
 
+`memory_budget` fails on the 32-bit Windows build of lavapipe (Mesa 26.3.3): the reported budget is larger than the heap,
+which the Vulkan specification does not allow. The 64-bit build is fine.
+
 `CopyStructureCount` writes nothing on Windows if the destination is a structured buffer, although Microsoft's
 documentation does not forbid it. WARP and NVIDIA (RTX 3050, 610.91) behave the same, so this is Direct3D itself and not a
 driver fault. The tests copy to an ordinary buffer.
