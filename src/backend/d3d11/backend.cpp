@@ -1,4 +1,5 @@
 // Draws the game with Direct3D 11 and runs its tests.
+#include "backend/d3d11/bench.h"
 #include "backend/d3d11/old_renderer.h"
 #include "backend/d3d11/stress.h"
 #include <SDL3/SDL_video.h>
@@ -115,6 +116,8 @@ public:
     void stressStart() override { load = std::make_unique<Stress>(dx); if (dx.opt.injectHang == "all") dx.block(); }
     StressState stress() const override { return load ? load->state() : StressState{}; }
     void stressStop() override { if (load) load->stop(); }
+    std::vector<BenchInfo> benches() const override { return benchList(); }
+    BenchWork bench(size_t i) override { return makeBench(dx, i); }
     Coverage coverage() override {
         std::set<std::string> used; for (auto& d : defs) for (auto* l : {&d.need, &d.covers}) used.insert(l->begin(), l->end()); Coverage c; c.covered.assign(used.begin(), used.end()); return c;   // D3D11 has no list of extensions to compare with
     }

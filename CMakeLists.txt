@@ -35,7 +35,7 @@ add_custom_command(OUTPUT ${GEN}/features_gen.inc
   DEPENDS ${VK_XML} ${CMAKE_SOURCE_DIR}/tools/gen_features.py VERBATIM)
 
 # API-neutral code: deliberately has no Vulkan include path or library.
-add_library(core STATIC src/game/game.cpp src/harness/harness.cpp src/harness/runner.cpp src/harness/stability.cpp src/harness/stress_pool.cpp src/platform.cpp)
+add_library(core STATIC src/game/game.cpp src/harness/harness.cpp src/harness/runner.cpp src/harness/stability.cpp src/harness/stress_pool.cpp src/harness/bench.cpp src/harness/compare.cpp src/platform.cpp)
 target_include_directories(core PUBLIC src)
 target_link_libraries(core PUBLIC glm::glm Threads::Threads)
 
@@ -98,6 +98,7 @@ if(BUILD_TESTING)
   endforeach()
   add_test(NAME lavapipe_stability COMMAND spacepixel --device lavapipe --headless --stability 0.15 --out ${CMAKE_BINARY_DIR}/test-results ${VALIDATE})
   set_tests_properties(lavapipe_stability PROPERTIES FAIL_REGULAR_EXPRESSION "VALIDATION: ;Sanitizer")
+  add_test(NAME lavapipe_bench COMMAND spacepixel --device lavapipe --bench --bench-seconds 0.1 --out ${CMAKE_BINARY_DIR}/test-results)
   # The same for OpenCL, on PoCL's CPU driver. The two allowed failures are PoCL bugs, see README.
   find_file(POCL_ICD pocl.icd PATHS /etc/OpenCL/vendors)
   if(POCL_ICD)
@@ -106,6 +107,7 @@ if(BUILD_TESTING)
     add_test(NAME opencl_env COMMAND opencl_env_test)
     add_test(NAME opencl_cpu COMMAND spacepixel --api opencl --device cpu --headless --tests-only --window-ticks 2 --allow-fail subgroup_ballot,suggested_size --out ${CMAKE_BINARY_DIR}/test-results)
     add_test(NAME opencl_cpu_stability COMMAND spacepixel --api opencl --device cpu --headless --stability 0.15 --out ${CMAKE_BINARY_DIR}/test-results)
+    add_test(NAME opencl_cpu_bench COMMAND spacepixel --api opencl --device cpu --bench --bench-seconds 0.1 --out ${CMAKE_BINARY_DIR}/test-results)
     set_tests_properties(opencl_cpu opencl_cpu_stability PROPERTIES FAIL_REGULAR_EXPRESSION "Sanitizer")
   endif()
 endif()

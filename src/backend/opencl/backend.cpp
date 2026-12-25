@@ -1,4 +1,5 @@
 // Runs the OpenCL tests. OpenCL cannot draw, so another API's renderer shows the game and the tests' pictures.
+#include "backend/opencl/bench.h"
 #include "backend/opencl/stress.h"
 #include <algorithm>
 
@@ -42,6 +43,8 @@ public:
     void stressStart() override { load = std::make_unique<Stress>(cl); }
     StressState stress() const override { return load ? load->state() : StressState{}; }
     void stressStop() override { if (load) load->stop(); }
+    std::vector<BenchInfo> benches() const override { return benchList(); }
+    BenchWork bench(size_t i) override { return makeBench(cl, i); }
     Coverage coverage() override {
         std::set<std::string> used; for (auto& d : defs) for (auto* l : {&d.need, &d.covers}) used.insert(l->begin(), l->end()); Coverage c;
         // Optional in OpenCL 1.0, part of every later version.

@@ -1,4 +1,5 @@
 // Base renderer (background, 3D cubes, 2D sprites), swapchain, and test lifecycle.
+#include "backend/vulkan/bench.h"
 #include "backend/vulkan/stress.h"
 #include "backend/vulkan/swapchain.h"
 #include <algorithm>
@@ -125,6 +126,8 @@ public:
     StressState stress() const override { return load ? load->state() : StressState{}; }
     void stressStop() override { if (load) load->stop(); }
     void show(const uint32_t* rgba) { if (rgba) picture.assign(rgba, rgba + 4096); else picture.assign(4096, 0xff331a0d); }
+    std::vector<BenchInfo> benches() const override { return benchList(); }
+    BenchWork bench(size_t i) override { return makeBench(vk, i); }
     Coverage coverage() override { return buildCoverage(vk, defs); }
 private:
     bool started[kFrames] = {};

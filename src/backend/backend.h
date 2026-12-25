@@ -10,12 +10,14 @@
 
 struct Options {
     bool demo = false, headless = false, validate = false, list = false, nogame = false, vsync = false;
+    bool bench = false;                          // --bench
+    double benchSeconds = 1, tolerance = .1;     // measuring time per benchmark; how much slower than the baseline is a regression
     bool cpuFallback = false;                                    // set by a backend that only draws: without a GPU, a CPU driver will do
     int sector = 0, ticks = 120;
     double stability = 0;                        // minutes; 0 = normal run
     double gpuTimeout = 20, stallLimit = 0;      // stallLimit: seconds without progress before the watchdog ends the run; 0 = automatic
     uint64_t seed = 1;
-    std::string api = "vulkan", featureLevel, device, test, injectFail, injectLost, injectHang, allowFail, skip, shots, record, out = "results";
+    std::string api = "vulkan", featureLevel, device, test, injectFail, injectLost, injectHang, allowFail, skip, shots, record, baseline, out = "results";
 };
 struct TestInfo { std::string id, name; int sector = 0; };
 struct Coverage { std::vector<std::string> covered, uncoveredFeatures, uncoveredExts, promotedExts; };
@@ -30,6 +32,10 @@ struct SkipTest : std::runtime_error { using runtime_error::runtime_error; };
 // --stability: what the backend's stress threads have done so far.
 struct StressStat { std::string id, name; uint64_t runs = 0, failures = 0; std::string error; };
 struct StressState { int threads = 0; std::vector<StressStat> jobs; };
+
+// --bench: one kind of work. run(n) does it n times, waits for the GPU and returns the seconds that took.
+struct BenchInfo { std::string id, name, unit; };
+struct BenchWork { std::function<double(uint32_t n)> run; double amount = 1; std::function<void()> check; };   // amount: units per round; check: throws if the last run's output is wrong
 
 struct Backend {
     virtual ~Backend() = default;
@@ -46,6 +52,9 @@ struct Backend {
     virtual void resized() = 0;
     virtual void screenshot(const std::string& path) = 0;
     virtual Coverage coverage() = 0;
+    // Optional: benchmarks. bench() may throw SkipTest.
+    virtual std::vector<BenchInfo> benches() const { return {}; }
+    virtual BenchWork bench(size_t) { throw std::logic_error("no such benchmark"); }
     // Optional: load the GPU from several threads while render() keeps being called.
     virtual void stressStart() { throw std::runtime_error("this graphics API has no stability mode yet"); }
     virtual StressState stress() const { return {}; }   // throws DeviceLost / DeviceHung if a stress thread hit one

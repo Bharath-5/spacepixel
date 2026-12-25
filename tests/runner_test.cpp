@@ -1,4 +1,5 @@
 // Runner behaviour without a GPU: a scripted backend and a fake clock.
+#include "harness/bench.h"
 #include "harness/stability.h"
 #include "game/sectors.h"
 #include <filesystem>
@@ -12,7 +13,7 @@
 static int bad = 0;
 #define CHECK(x) do { if (!(x)) { std::printf("%s:%d: CHECK failed: %s\n", __FILE__, __LINE__, #x); bad++; } } while (0)
 
-struct Script { std::map<std::string, std::string> act; int creates = 0, fresh = 0, resized = 0, failCreateAt = -1, idleFailures = 0, aborts = 0, shots = 0; mutable int polls = 0; int stressFailAt = -1, stressLostAt = -1; bool stopped = false, idleJob = false; };
+struct Script { double costB = 1e-3; bool jitter = false; int runs = 0, measured[2] = {}; std::map<std::string, std::string> act; int creates = 0, fresh = 0, resized = 0, failCreateAt = -1, idleFailures = 0, aborts = 0, shots = 0; mutable int polls = 0; int stressFailAt = -1, stressLostAt = -1; bool stopped = false, idleJob = false; };
 struct Fake : Backend {
     Script& s; std::vector<TestInfo> t; std::string cur;
     explicit Fake(Script& x) : s(x) { for (int k = 0; k < 12; k++) t.push_back({"t" + std::to_string(k), "T", k / 6 + 1}); }
@@ -31,6 +32,13 @@ struct Fake : Backend {
     void resized() override { s.resized++; }
     void screenshot(const std::string&) override { s.shots++; throw std::runtime_error("disk full"); }
     Coverage coverage() override { return {}; }
+    std::vector<BenchInfo> benches() const override { return {{"a", "Work A", "op/s"}, {"b", "Work B", "op/s"}, {"c", "Work C", "op/s"}}; }
+    BenchWork bench(size_t i) override {
+        if (i == 2) throw SkipTest("no C");
+        s.measured[i]++;
+        return {[this, i](uint32_t n) { if (act("bench") == "lost" && i) throw DeviceLost("lost"); return .001 + n * (i ? s.costB : 1e-4) * (s.jitter && ++s.runs % 2 ? 1.2 : 1); }, 1, [this, i] { if (act("bench") == "wrong" && i) throw std::runtime_error("wrong picture"); }};
+    }
+    std::string act(const std::string& k) { auto f = s.act.find(k); return f == s.act.end() ? "" : f->second; }
     void stressStart() override {}
     void stressStop() override { s.stopped = true; }
     StressState stress() const override {
@@ -59,6 +67,11 @@ static SOut soak(Script& s, double minutes, int quitAt = -1) {
     return {rc, r.result(), slurp(d + "/summary.txt"), slurp(d + "/results.json")};
 }
 static std::string slurp(const std::string& p) { std::ifstream f(p); return {std::istreambuf_iterator<char>(f), {}}; }
+struct BOut { int rc; SavedRun r; std::string dir, text; };
+static BOut bench(Script& s, const std::string& out, const std::string& baseline = "", const std::string& only = "") {
+    Options o; o.bench = true; o.out = out; o.baseline = baseline; o.test = only; std::filesystem::remove_all(out); FakeHost h(1 / 30.);
+    BenchRunner r(o, [&](bool) { return std::make_unique<Fake>(s); }, h); int rc = r.run(); std::string d; for (auto& e : std::filesystem::directory_iterator(out)) d = e.path().string(); return {rc, r.result(), d, slurp(d + "/summary.txt")};
+}
 static Status st(const Out& o, int i) { return o.r.rec[(size_t)i].status; }
 
 int main() {
@@ -92,6 +105,22 @@ int main() {
     { Script s; s.idleJob = true; auto o = soak(s, 1); CHECK(o.rc == kTestFailed && o.text.find("never completed") != o.text.npos); }
     { Script s; auto o = soak(s, 1, 300); CHECK(o.rc == kIncomplete && o.text.find("NOT FINISHED") != o.text.npos); }
     { StabilityResult r; for (int i = 0; i < 6; i++) r.timeline.push_back({i * 60., i < 3 ? 100. : 50., 0, 0, 100. + i * 40, 0, 0}); CHECK(r.warnings().size() == 2 && r.problems().empty()); }
+    // Benchmarks: rates, the saved file, a baseline, noise, wrong output and a lost device.
+    { const std::string A = "runner_test_bench_a", B = "runner_test_bench_b"; Script s; auto o = bench(s, A); CHECK(o.rc == kOk && o.r.bench.size() == 3 && !o.r.bench[2].skipped.empty()); CHECK(o.r.bench[0].rate > 8000 && o.r.bench[0].rate < 10000 && o.r.bench[1].rate > 900 && o.r.bench[1].rate < 1000);
+      auto l = loadRun(o.dir); CHECK(l.device == "fake <&\">" && l.bench.size() == 3 && std::abs(l.bench[1].rate - o.r.bench[1].rate) < .1 && l.bench[2].skipped == "no C");
+      { Script t; auto p = bench(t, B, o.dir); CHECK(p.rc == kOk && t.measured[1] == 3 && p.text.find("NOTHING GOT WORSE") != p.text.npos); }
+      { Script t; t.costB = 1.05e-3; CHECK(bench(t, B, o.dir).rc == kOk); }
+      { Script t; t.costB = 1.3e-3; auto p = bench(t, B, o.dir); CHECK(p.rc == kTestFailed && t.measured[0] == 3 && t.measured[1] == 6 && p.text.find("SLOWER") != p.text.npos && p.text.find("RESULT: WORSE") != p.text.npos); }
+      { Script t; t.costB = .7e-3; auto p = bench(t, B, o.dir); CHECK(p.rc == kOk && p.text.find("faster") != p.text.npos); }
+      { Script t; t.jitter = true; t.costB = .95e-3; CHECK(bench(t, B, o.dir).rc == kOk); }
+      { Script t; t.act = {{"bench", "wrong"}}; auto p = bench(t, B); CHECK(p.rc == kTestFailed && p.r.bench[0].rate > 0 && p.r.bench[1].rate == 0 && p.text.find("wrong picture") != p.text.npos); }
+      { Script t; t.act = {{"bench", "lost"}}; auto p = bench(t, B); CHECK(p.rc == kError && p.r.fatal == "lost" && loadRun(p.dir).fatal == "lost"); }
+      { Script t; CHECK(bench(t, B, "", "a").r.bench.size() == 1); CHECK(bench(t, B, "", "nope").rc == kError); }
+      bool threw = false; try { loadRun("runner_test.cpp"); } catch (std::exception&) { threw = true; } CHECK(threw); std::filesystem::remove_all(A); std::filesystem::remove_all(B); }
+    // Comparing two test runs.
+    { Script a, b; a.act = {{"t1", "fail-end"}, {"t2", "unsupported"}}; b.act = {{"t3", "fail-end"}, {"t4", "unsupported"}}; auto x = go(a), y = go(b); auto p = loadRun(x.dir), q = loadRun(y.dir); CHECK(p.tests.size() == 12 && p.tests[1].status == "FAIL" && p.tests[1].detail == "boom");
+      std::FILE* f = std::fopen("runner_test_cmp.txt", "w"); CHECK(compareRuns(f, p, q, .1) == kTestFailed); std::fclose(f); auto t = slurp("runner_test_cmp.txt"); for (auto w : {"New failures (1):\n  t3: boom", "No longer supported (1):\n  t4", "Fixed (1):\n  t1", "Newly supported (1):\n  t2"}) CHECK(t.find(w) != t.npos);
+      f = std::fopen("runner_test_cmp.txt", "w"); CHECK(compareRuns(f, p, p, .1) == kOk); q.tests[3].status = "PASS"; q.tests[4].status = "PASS"; CHECK(compareRuns(f, p, q, .1) == kOk); std::fclose(f); std::filesystem::remove("runner_test_cmp.txt"); }
     // The last boss must be gone, and nothing may shoot, once the run is won.
     { Game g(3); g.startSector(kSectorCount, 1); g.spawnBoss(); for (int i = 0; i < 300; i++) g.tick({}); CHECK(g.bossAlive()); g.victory(); CHECK(!g.bossAlive()); int d = g.deaths, sc = g.score; for (int i = 0; i < 300; i++) g.tick({}); CHECK(g.deaths == d && g.score >= sc); }
     std::filesystem::remove_all("runner_test_stall"); std::filesystem::remove_all("runner_test_results"); std::filesystem::remove_all("runner_test_soak");

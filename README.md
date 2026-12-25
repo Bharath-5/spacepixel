@@ -143,6 +143,26 @@ or **UNSTABLE**. It warns, without failing, if FPS drops by more than a quarter 
 This is a correctness and concurrency test under load. It isn't designed to reach the highest possible temperature or
 power draw. Watch your temperatures on a machine with poor cooling, and press Esc to stop at any time.
 
+## Performance mode
+`--bench` measures one kind of GPU work at a time, without a window, in under a minute:
+
+```
+spacepixel --bench                                        # before the driver update
+spacepixel --bench --baseline results/20261225-113224-intel-bench   # after it
+```
+
+It covers fill rate, blending, texture filtering, small triangles, draw calls, compute, copies, upload, readback and
+shader compilation. OpenCL has its own six; Direct3D 11 needs feature level 11_0. The output of every benchmark is
+checked, so a driver cannot be fast by drawing something wrong.
+
+With `--baseline`, the exit code is 1 if something is more than 10% slower (`--tolerance`) and the measured ranges do not
+overlap. Suspects are measured again first. If they do overlap, the report says
+that it cannot tell. Close other programs: anything that uses the GPU widens the ranges. Compare only runs on the same computer. Rates of different APIs are close to comparable, but D3D11 leaves
+the compilation of HLSL out, while Vulkan and OpenCL time everything.
+
+`--compare OLD NEW` compares two results folders without using the GPU: new failures, tests that are no longer supported,
+fixes and speed. It reads normal runs and `--bench` runs. The exit code is 1 if something got worse.
+
 ## Results
 Each run creates `results/<time>-<device>/` (or `<time>-opencl-<device>`) with `run.log`, `summary.txt` and `results.json`. Normal runs also
 write `junit.xml` for CI tools.
@@ -169,6 +189,8 @@ write `junit.xml` for CI tools.
 |---|---|
 | `--api NAME` | `vulkan` (default), `opencl` or `d3d11` |
 | `--device NAME` | Choose a GPU by part of its name or its number; `lavapipe` is Mesa's CPU driver on Linux |
+| `--bench` | Measure speed, see [Performance mode](#performance-mode) |
+| `--compare OLD NEW` | Compare two results folders, for example of two driver versions |
 | `--feature-level L` | Direct3D 11 only: `9_1`, `9_2`, `9_3`, `10_0`, `10_1`, `11_0` or `11_1` |
 | `--list` | List the tests and what your GPU supports |
 | `--sector N`, `--test ID` | Run one sector or one test |

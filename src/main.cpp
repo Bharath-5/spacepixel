@@ -1,5 +1,6 @@
 // Command line, window and input. The run itself lives in harness/runner.
 #include "game/sectors.h"
+#include "harness/bench.h"
 #include "harness/stability.h"
 #include <SDL3/SDL.h>
 #include <chrono>
@@ -19,6 +20,11 @@ static void usage() {
     std::printf("SpacePixel - a space shooter that validates graphics features as you play\n"
         "  --demo              play itself start to finish, print the summary and exit\n"
         "  --stability MIN     stress the GPU from several threads for MIN minutes and check every result\n"
+        "  --bench             measure the speed of each kind of GPU work (no window); --test ID measures one\n"
+        "  --baseline PATH     with --bench: results folder of an earlier run; exit code 1 if something got slower\n"
+        "  --compare OLD NEW   compare two results folders: new failures, fixes, speed. Uses no GPU\n"
+        "  --tolerance PCT     slowdown that counts as a regression (default 10)\n"
+        "  --bench-seconds S   measuring time per benchmark (default 1)\n"
         "  --api NAME          vulkan (default), opencl or d3d11 (Windows only)\n"
         "  --device NAME       part of the name (e.g. nvidia, radeon), intel, lavapipe, cpu (OpenCL), warp (D3D11), or a device index\n"
         "  --feature-level L   D3D11: 9_1, 9_2, 9_3, 10_0, 10_1, 11_0 or 11_1 (default: the highest)\n"
@@ -46,10 +52,12 @@ static void usage() {
 static bool parse(int c, char** v, Options& o) {
     const std::map<std::string, std::function<void()>> flags{
         {"--demo", [&] { o.demo = true; }}, {"--headless", [&] { o.headless = o.demo = true; }}, {"--validate", [&] { o.validate = true; }},
-        {"--list", [&] { o.list = o.headless = true; }}, {"--tests-only", [&] { o.nogame = o.demo = true; }}, {"--vsync", [&] { o.vsync = true; }}};
+        {"--bench", [&] { o.bench = o.headless = true; }}, {"--list", [&] { o.list = o.headless = true; }}, {"--tests-only", [&] { o.nogame = o.demo = true; }}, {"--vsync", [&] { o.vsync = true; }}};
     const std::map<std::string, std::function<void(const std::string&)>> values{
         {"--api", [&](auto& s) { o.api = s; }}, {"--feature-level", [&](auto& s) { o.featureLevel = s; }}, {"--device", [&](auto& s) { o.device = s; }}, {"--test", [&](auto& s) { o.test = s; }}, {"--out", [&](auto& s) { o.out = s; }}, {"--shots", [&](auto& s) { o.shots = s; }}, {"--record", [&](auto& s) { o.record = s; }},
         {"--stability", [&](auto& s) { o.stability = std::stod(s); if (!(o.stability > 0 && o.stability <= 1e5)) throw std::invalid_argument(s); }},
+        {"--baseline", [&](auto& s) { o.baseline = s; }}, {"--bench-seconds", [&](auto& s) { o.benchSeconds = std::stod(s); if (!(o.benchSeconds > 0 && o.benchSeconds <= 600)) throw std::invalid_argument(s); }},
+        {"--tolerance", [&](auto& s) { o.tolerance = std::stod(s) / 100; if (!(o.tolerance > 0 && o.tolerance < 1)) throw std::invalid_argument(s); }},
         {"--skip", [&](auto& s) { o.skip = s; }}, {"--allow-fail", [&](auto& s) { o.allowFail = s; }}, {"--inject-fail", [&](auto& s) { o.injectFail = s; }}, {"--inject-lost", [&](auto& s) { o.injectLost = s; }}, {"--inject-hang", [&](auto& s) { o.injectHang = s; }},
         {"--sector", [&](auto& s) { o.sector = std::stoi(s); if (o.sector < 1 || o.sector > kSectorCount) throw std::invalid_argument(s); }},
         {"--seed", [&](auto& s) { o.seed = std::stoull(s); }}, {"--window-ticks", [&](auto& s) { o.ticks = std::stoi(s); if (o.ticks < 1) throw std::invalid_argument(s); }},
@@ -64,6 +72,8 @@ static bool parse(int c, char** v, Options& o) {
         try { f->second(v[i]); } catch (std::logic_error&) { throw std::runtime_error("bad value for " + a + ": " + v[i]); }
     }
     if (o.stability > 0 && (o.sector || !o.test.empty() || o.nogame || o.list || !o.record.empty())) throw std::runtime_error("--stability runs its own workload; it cannot be combined with --sector, --test, --tests-only, --list or --record");
+    if (o.bench && (o.sector || o.nogame || o.list || o.validate || o.stability > 0 || !o.record.empty())) throw std::runtime_error("--bench runs its own workload; it cannot be combined with --sector, --tests-only, --list, --validate, --stability or --record");
+    if (!o.baseline.empty() && !o.bench) throw std::runtime_error("--baseline needs --bench; to compare finished runs use --compare OLD NEW");
     if (!o.featureLevel.empty() && o.api != "d3d11") throw std::runtime_error("--feature-level needs --api d3d11");
     return true;
 }
@@ -99,7 +109,13 @@ int main(int argc, char** argv) {
     auto stop = [](int) { if (gStop) std::_Exit(kIncomplete); gStop = 1; };   // the first signal ends the run cleanly, a second one at once
     std::signal(SIGINT, stop); std::signal(SIGTERM, stop);
     try {
-        Options o; if (!parse(argc, argv, o)) return kOk;
+        Options o;
+        if (argc > 1 && std::string(argv[1]) == "--compare") {
+            if (argc != 4 && !(argc == 6 && std::string(argv[4]) == "--tolerance")) throw std::runtime_error("use: --compare OLD NEW [--tolerance PCT]");
+            if (argc == 6) { char *a[] = {argv[0], argv[4], argv[5]}; parse(3, a, o); }
+            return compareRuns(stdout, loadRun(argv[2]), loadRun(argv[3]), o.tolerance);
+        }
+        if (!parse(argc, argv, o)) return kOk;
         for (auto& d : {o.shots, o.record}) if (!d.empty()) std::filesystem::create_directories(d);
         BackendRegistry reg; registerVulkanBackend(reg); registerOpenClBackend(reg, createVulkanRenderer);
 #ifdef _WIN32
@@ -108,6 +124,7 @@ int main(int argc, char** argv) {
         SdlHost host(o.headless, o.api != "d3d11");
         Runner::Factory make = [&](bool fresh) { if (fresh && host.window()) host.open(); return reg.create(o, host.window()); };
         if (o.stability > 0) { StabilityRunner st(o, make, host); int rc = st.run(); if (st.abandoned()) std::_Exit(rc); return rc; }
+        if (o.bench) { BenchRunner b(o, make, host); int rc = b.run(); if (b.abandoned()) std::_Exit(rc); return rc; }
         Runner run(o, make, host);
         int rc = o.list ? run.list() : run.run();
         if (run.hung()) { std::fflush(nullptr); std::_Exit(rc); }   // driver threads may still be stuck; a normal exit could block

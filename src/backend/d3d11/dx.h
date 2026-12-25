@@ -39,7 +39,8 @@ struct Dx {
     std::string missing(const std::string& need) const;          // empty if the device has it
     template <class T> T feature(D3D11_FEATURE f) const { T t{}; if (FAILED(dev->CheckFeatureSupport(f, &t, sizeof t))) t = T{}; return t; }
     UINT format(DXGI_FORMAT f) const { UINT s = 0; return SUCCEEDED(dev->CheckFormatSupport(f, &s)) ? s : 0; }
-    std::vector<uint8_t> code(const std::string& name);          // compiled once, then cached
+    std::vector<uint8_t> code(const std::string& name, const std::string& top = "");   // top: extra first lines, never cached
+           // compiled once, then cached
     void wait();                                                 // until the GPU has finished; DeviceHung after --gpu-timeout
     void block();                                                // --inject-hang: the GPU waits for a fence nobody signals
     void valCheck();                                             // throws if the debug layer reported errors since the last call

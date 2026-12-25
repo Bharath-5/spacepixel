@@ -62,11 +62,11 @@ std::string Dx::missing(const std::string& n) const {
     if (n == "fence") { ComPtr<ID3D11Device5> d; ComPtr<ID3D11Fence> f; return need(SUCCEEDED(dev.As(&d)) && SUCCEEDED(d->CreateFence(0, D3D11_FENCE_FLAG_NONE, IID_PPV_ARGS(&f))), "ID3D11Fence"); }
     throw std::logic_error("unknown need " + n);
 }
-std::vector<uint8_t> Dx::code(const std::string& n) {
-    std::lock_guard l(codeLock_); if (auto i = code_.find(n); i != code_.end()) return i->second;
+std::vector<uint8_t> Dx::code(const std::string& n, const std::string& top) {
+    std::lock_guard l(codeLock_); if (auto i = code_.find(n); top.empty() && i != code_.end()) return i->second;
     static const auto compile = [] { auto m = LoadLibraryA("d3dcompiler_47.dll"); return m ? (pD3DCompile)(void*)GetProcAddress(m, "D3DCompile") : nullptr; }();
     if (!compile) throw std::runtime_error("d3dcompiler_47.dll not found; it is part of Windows 8.1 and later");
-    auto& s = hlsl(n); ComPtr<ID3DBlob> b, e; auto target = n.substr(n.rfind('.') + 1) + (fl >= D3D_FEATURE_LEVEL_11_0 ? "_5_0" : fl == L10_1 ? "_4_1" : fl == L10_0 ? "_4_0" : fl == L9_3 ? "_4_0_level_9_3" : "_4_0_level_9_1");
+    auto s = top + hlsl(n); ComPtr<ID3DBlob> b, e; auto target = n.substr(n.rfind('.') + 1) + (fl >= D3D_FEATURE_LEVEL_11_0 ? "_5_0" : fl == L10_1 ? "_4_1" : fl == L10_0 ? "_4_0" : fl == L9_3 ? "_4_0_level_9_3" : "_4_0_level_9_1");
     HRESULT r = compile(s.data(), s.size(), n.c_str(), nullptr, nullptr, "main", target.c_str(), D3DCOMPILE_ENABLE_STRICTNESS | D3DCOMPILE_OPTIMIZATION_LEVEL1, 0, &b, &e);
     if (FAILED(r)) {
         std::string m = e ? std::string((const char*)e->GetBufferPointer(), strnlen((const char*)e->GetBufferPointer(), e->GetBufferSize())) : strf("0x%08lx", (unsigned long)r); for (auto& c : m) if (c == '\n' || c == '\r') c = ' ';
@@ -74,7 +74,7 @@ std::vector<uint8_t> Dx::code(const std::string& n) {
         if (wine) throw SkipTest("Wine's HLSL compiler cannot build " + n + ": " + m.substr(0, 160));   // Microsoft's compiler must accept every shader, so there it is a failure
         throw std::runtime_error("shader " + n + " does not compile: " + m.substr(0, 600));
     }
-    auto p = (const uint8_t*)b->GetBufferPointer(); return code_[n] = std::vector<uint8_t>(p, p + b->GetBufferSize());
+    auto p = (const uint8_t*)b->GetBufferPointer(); std::vector<uint8_t> v(p, p + b->GetBufferSize()); if (top.empty()) code_[n] = v; return v;
 }
 void Dx::wait() {
     if (hung) throw DeviceHung("the GPU has already been given up");
