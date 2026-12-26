@@ -58,7 +58,11 @@ jobs:
           cl /std:c++17 /O2 /EHsc /I"%VULKAN_SDK%\Include" vk_float_controls2.cpp || exit /b 1
           cl /std:c++17 /O2 /EHsc /I"%VULKAN_SDK%\Include" vk_sliced_3d_view.cpp || exit /b 1
       - run: cmake -S . -B build -A ${{ matrix.platform }} -DSPACEPIXEL_FETCH_DEPS=ON
-      - run: cmake --build build --config Release --parallel
+      - name: Build
+        run: |   # compiler errors become notes that anyone can read on the run's page
+          cmake --build build --config Release --parallel 2>&1 | Tee-Object -Variable log; $code = $LASTEXITCODE
+          if ($code) { echo "::error title=build::$(($log | Select-String 'error( \w+)?:|error:' | Select-Object -Unique -First 12 | ForEach-Object { "$_".Trim() }) -join '%0A')" }
+          exit $code
       - if: matrix.arch != 'arm64'
         run: cd build; .\Release\runner_test.exe
       - name: Direct3D 11 tests on WARP

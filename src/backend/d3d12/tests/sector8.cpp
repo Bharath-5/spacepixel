@@ -39,7 +39,7 @@ Shape shape(Env& e, bool boxes, bool compact = false) {
     // Ask for the size it really needs, and move it into memory of that size.
     auto info = memory(e, 8, kCommon); e.run([&](Cmd& c) { c.to(info, kUavState); D3D12_RAYTRACING_ACCELERATION_STRUCTURE_POSTBUILD_INFO_DESC d{info.va(), D3D12_RAYTRACING_ACCELERATION_STRUCTURE_POSTBUILD_INFO_COMPACTED_SIZE}; auto at = mem.va(); list4(c)->EmitRaytracingAccelerationStructurePostbuildInfo(&d, 1, &at); });
     UINT64 n = e.data<uint64_t>(info)[0]; if (!n || n > z.ResultDataMaxSizeInBytes) throw std::runtime_error(strf("compacted size is %llu, but %llu bytes were enough for the original", (unsigned long long)n, (unsigned long long)z.ResultDataMaxSizeInBytes));
-    auto small = memory(e, n, kAs); e.run([&](Cmd& c) { list4(c)->CopyRaytracingAccelerationStructure(small.va(), mem.va(), D3D12_RAYTRACING_ACCELERATION_STRUCTURE_COPY_MODE_COMPACT); }); return {small};
+    auto tight = memory(e, n, kAs); e.run([&](Cmd& c) { list4(c)->CopyRaytracingAccelerationStructure(tight.va(), mem.va(), D3D12_RAYTRACING_ACCELERATION_STRUCTURE_COPY_MODE_COMPACT); }); return {tight};
 }
 // 32 instances on every other tile of 8 x 8 pixels. Instance k lies at depth k.
 constexpr uint32_t tileOf(uint32_t k) { uint32_t y = k / 4; return y * 8 + k % 4 * 2 + (y & 1); }
