@@ -98,6 +98,7 @@ jobs:
           Check d3d12 --headless --tests-only --window-ticks 2 --allow-known
           Check d3d12-window --disrupt --tests-only --window-ticks 20 --allow-known
           Check d3d12-stability --headless --stability 0.2 --fill-memory 5
+          Check d3d12-quick --quick --headless --allow-known
           Check d3d12-bench --bench --bench-seconds 0.3
           exit $script:bad
         env: { EXE: ./build/Release/spacepixel.exe }
@@ -186,6 +187,7 @@ jobs:
           Check d3d12 --headless --tests-only --window-ticks 2 --allow-known
           Check d3d12-window --disrupt --tests-only --window-ticks 20 --allow-known
           Check d3d12-stability --headless --stability 0.2 --fill-memory 5
+          Check d3d12-quick --quick --headless --allow-known
           Check d3d12-bench --bench --bench-seconds 0.3
           exit $script:bad
         env: { EXE: ./bin/build/Release/spacepixel.exe, ARCH: "${{ matrix.arch }}" }

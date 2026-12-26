@@ -27,6 +27,18 @@ the API, the GPU, the tests and everything else, and which shows the results:
 
 ![The window](docs/images/gui.png)
 
+**Check my drivers** is the quickest way to find out whether your drivers are in order. It runs every test and a short stress run on
+every API and GPU of the computer, takes one to two minutes per GPU, and ends in one verdict and one report:
+
+| Verdict | Meaning |
+|---|---|
+| No problems found | Everything that this driver supports gave correct results |
+| Only known problems | The only failures are [known faults](#results) of these drivers |
+| New problems found | A wrong result, crash or hang that is not on the list of known faults |
+
+Software renderers are left out, and an API without a driver is listed but does not count as a problem. The stress runs open a window for a
+few seconds each. The check is short: for faults that need time, heat or real play, use the other modes.
+
 - Point at a setting to see what it does. Settings that make no sense for the current choice are greyed out.
 - Each run is a separate process. If the driver crashes or hangs, the window survives and tells you.
 - **Stop** ends a run and writes the report. **Stop at once**, on the second click, is for a driver that hangs.
@@ -35,6 +47,7 @@ the API, the GPU, the tests and everything else, and which shows the results:
 
 The command line does the same without the window:
 ```
+spacepixel --quick           # check every driver of this computer
 spacepixel --play            # play
 spacepixel --demo            # it plays itself, prints a summary and exits
 spacepixel --stability 5     # stress the GPU for 5 minutes
@@ -206,7 +219,8 @@ fixes and speed. It reads normal runs and `--bench` runs. The exit code is 1 if 
 
 ## Results
 Each run creates `results/<time>-<device>/` (or `<time>-opencl-<device>`) with `run.log`, `summary.txt`, `results.json` and `report.html`.
-Normal runs also write `junit.xml` for CI tools.
+Normal runs also write `junit.xml` for CI tools. `--quick` creates `<time>-quick-check` with one `report.html` for everything and the full reports in
+folders below it.
 
 **`report.html`** shows everything on one page: the GPU, the driver, all results, and pictures of what went wrong. It is a single
 file, so you can send it to others. In the GUI, **Open report** shows it.
@@ -233,12 +247,13 @@ the same test, so compare the message with the description.
 |---|---|
 | 0 | Nothing failed |
 | 1 | A test failed, or the stability run found a problem. With `--allow-known`, known faults of the driver do not count |
-| 2 | The program could not run or continue |
+| 2 | The program could not run or continue, or `--quick` found no GPU driver |
 | 3 | Ended early |
 
 ## Useful options
 | Option | Effect |
 |---|---|
+| `--quick` | Check every API and GPU and give one verdict. `--api` or `--device` limit it |
 | `--api NAME` | `vulkan` (default), `opencl`, `d3d11` or `d3d12` |
 | `--device NAME` | Choose a GPU by part of its name or its number; `lavapipe` is Mesa's CPU driver on Linux |
 | `--bench` | Measure speed, see [Performance mode](#performance-mode) |

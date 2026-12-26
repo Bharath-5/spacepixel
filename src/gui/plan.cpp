@@ -10,6 +10,11 @@ std::vector<std::string> Plan::args() const {
     auto flag = [&](bool on, const char* n) { if (on) a.push_back(n); };
     auto text = [&](bool on, const char* n, const std::string& v) { if (on && !v.empty()) { a.push_back(n); a.push_back(v); } };
     if (mode == Mode::Compare) { a = {"--compare", before, now}; text(tolerance != 10, "--tolerance", number(tolerance)); return a; }
+    if (mode == Mode::Quick) {
+        a = {"--quick"}; flag(validate, "--validate"); flag(headless, "--headless"); flag(allowKnown, "--allow-known"); text(true, "--skip", skip);
+        text(gpuTimeout != 20, "--gpu-timeout", number(gpuTimeout)); text(true, "--out", out);
+        text(true, "--inject-fail", injectFail); text(true, "--inject-lost", injectLost); text(true, "--inject-hang", injectHang); return a;
+    }
     flag(mode == Mode::Play, "--play"); flag(mode == Mode::Tests, "--tests-only"); flag(mode == Mode::Demo, "--demo"); flag(mode == Mode::Bench, "--bench");
     text(mode == Mode::Stability, "--stability", number(minutes));
     a.push_back("--api"); a.push_back(api); text(true, "--device", device); text(api == "d3d11", "--feature-level", featureLevel);

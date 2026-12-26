@@ -3,9 +3,9 @@
 #include <string>
 #include <vector>
 
-enum class Mode { Play, Tests, Demo, Stability, Bench, Compare };
+enum class Mode { Quick, Play, Tests, Demo, Stability, Bench, Compare };
 struct Plan {
-    Mode mode = Mode::Tests;
+    Mode mode = Mode::Quick;
     std::string api = "vulkan", device, featureLevel;            // device: an index or name, empty for the best one
     int sector = 0; std::string test;                            // a single test wins over a sector
     std::string jobs, benches;                                   // stability: comma-separated kinds of work; benchmark: one id
@@ -16,9 +16,9 @@ struct Plan {
     bool game() const { return mode == Mode::Play || mode == Mode::Tests || mode == Mode::Demo; }
     bool runs() const { return mode != Mode::Compare; }
     // Which settings mean something for the current choice. The GUI greys out the others and args() leaves them out.
-    bool canValidate() const { return runs() && mode != Mode::Bench && api != "opencl"; }
-    bool canHide() const { return mode == Mode::Tests || mode == Mode::Demo || mode == Mode::Stability; }
-    bool hasWindow() const { return runs() && mode != Mode::Bench && !(canHide() && headless); }
+    bool canValidate() const { return runs() && mode != Mode::Bench && (api != "opencl" || mode == Mode::Quick); }
+    bool canHide() const { return mode == Mode::Quick || mode == Mode::Tests || mode == Mode::Demo || mode == Mode::Stability; }
+    bool hasWindow() const { return runs() && mode != Mode::Quick && mode != Mode::Bench && !(canHide() && headless); }
     bool canRecord() const { return mode == Mode::Demo && !(disrupt && hasWindow()); }
     bool canDisrupt() const { return canHide() && hasWindow() && !(mode == Mode::Demo && !record.empty()); }
     bool canFill() const { return mode == Mode::Stability && api != "opencl"; }

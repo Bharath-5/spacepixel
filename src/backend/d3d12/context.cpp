@@ -17,7 +17,7 @@ static std::string narrow(const wchar_t* w) { std::string s; for (; *w; w++) s +
 static std::string lower(std::string s) { for (auto& c : s) c = (char)std::tolower((unsigned char)c); return s; }
 // Loaded at run time, so that the program still starts on a Windows without Direct3D 12.
 template <class F> static F entry(const char* name) {
-    static const HMODULE m = LoadLibraryA("d3d12.dll"); if (!m) throw std::runtime_error("d3d12.dll not found; Direct3D 12 needs Windows 10 or later");
+    static const HMODULE m = LoadLibraryA("d3d12.dll"); if (!m) throw Unsupported("d3d12.dll not found; Direct3D 12 needs Windows 10 or later");
     auto f = (F)(void*)GetProcAddress(m, name); if (!f) throw std::runtime_error(std::string("d3d12.dll has no ") + name); return f;
 }
 

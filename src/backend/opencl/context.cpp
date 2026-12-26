@@ -37,11 +37,11 @@ static void load() {
     const char* names[] = {"libOpenCL.so.1", "libOpenCL.so"};
 #endif
     for (auto n : names) if (!lib) lib = SDL_LoadObject(n);
-    if (!lib) throw std::runtime_error("OpenCL is not installed: no OpenCL library was found. Install the OpenCL driver for your GPU, or PoCL to use the CPU");
+    if (!lib) throw Unsupported("OpenCL is not installed: no OpenCL library was found. Install the OpenCL driver for your GPU, or PoCL to use the CPU");
 #define X(f) api::f = (f##_fn)SDL_LoadFunction(lib, #f);
     OCL_FUNCTIONS(X)
 #undef X
-#define X(f) if (!f) throw std::runtime_error("the OpenCL library is older than version 1.2: it has no " #f);
+#define X(f) if (!f) throw Unsupported("the OpenCL library is older than version 1.2: it has no " #f);
     OCL_FUNCTIONS_12(X)
 #undef X
 }
@@ -66,15 +66,15 @@ Cl::Cl(const Options& o) : opt(o) {
     }
     std::stable_sort(all.begin(), all.end(), [](auto& a, auto& b) { return a.rank < b.rank; });
     const char* hint = "With Mesa drivers, set the environment variable RUSTICL_ENABLE to iris (Intel), radeonsi (AMD) or nouveau (NVIDIA)";
-    if (all.empty()) throw std::runtime_error(std::string("no OpenCL device found. Install the OpenCL driver for your GPU, or PoCL to use the CPU. ") + hint);
+    if (all.empty()) throw Unsupported(std::string("no OpenCL device found. Install the OpenCL driver for your GPU, or PoCL to use the CPU. ") + hint);
     const Found* pick = o.device.empty() ? &all[0] : nullptr; auto want = lower(o.device);
     if (!pick && want.find_first_not_of("0123456789") == std::string::npos) { size_t i = want.size() < 4 ? std::stoul(want) : ~size_t(0); if (i < all.size()) pick = &all[i]; }
     for (auto& f : all) if (!pick && (want == "cpu" ? f.rank == 2 : want == "gpu" ? f.rank == 0 : lower(f.name + " " + f.plat).find(want) != std::string::npos)) pick = &f;
-    if (!pick || o.devices) { std::string s; std::vector<std::string> list; for (size_t i = 0; i < all.size(); i++) { list.push_back(strf("%zu: %s (%s)", i, all[i].name.c_str(), all[i].plat.c_str())); s += "\n  " + list.back(); } throw NoDevice("no OpenCL device matches '" + o.device + "'; available:" + s + "\n" + hint, list); }
+    if (!pick || o.devices) { std::string s; std::vector<std::string> list; for (size_t i = 0; i < all.size(); i++) { list.push_back(strf("%zu: %s (%s)%s", i, all[i].name.c_str(), all[i].plat.c_str(), all[i].rank == 2 ? kSoftware : "")); s += "\n  " + list.back(); } throw NoDevice("no OpenCL device matches '" + o.device + "'; available:" + s + "\n" + hint, list); }
     if (o.device.empty() && pick->rank == 2) std::fprintf(stderr, "NOTE: no OpenCL GPU found, using the CPU. %s\n", hint);
     plat = pick->p; dev = pick->d; type = pick->t; name = pick->name; platName = pick->plat; driver = text(CL_DRIVER_VERSION);
     int a = 1, b = 0; std::sscanf(text(CL_DEVICE_VERSION).c_str(), "OpenCL %d.%d", &a, &b); deviceVersion = version = a * 100 + b * 10;
-    if (version < 120) throw std::runtime_error("OpenCL 1.2 or newer is needed; this device has " + text(CL_DEVICE_VERSION));
+    if (version < 120) throw Unsupported("OpenCL 1.2 or newer is needed; this device has " + text(CL_DEVICE_VERSION));
     if (int v = libraryVersion(); v < std::min(version, 300)) { version = v; std::fprintf(stderr, "NOTE: the OpenCL library only offers version %d.%d, so tests of newer functions are skipped. Update your OpenCL loader\n", v / 100, v / 10 % 10); }
     images = info<cl_bool>(CL_DEVICE_IMAGE_SUPPORT); std::istringstream es(text(CL_DEVICE_EXTENSIONS)); for (std::string e; es >> e;) exts.insert(e);
     if (deviceVersion >= 300) { size_t n = 0; if (clGetDeviceInfo(dev, CL_DEVICE_OPENCL_C_FEATURES, 0, nullptr, &n) == CL_SUCCESS && n) { std::vector<cl_name_version> v(n / sizeof(cl_name_version)); clGetDeviceInfo(dev, CL_DEVICE_OPENCL_C_FEATURES, n, v.data(), nullptr); for (auto& x : v) macros.insert(x.name); } }

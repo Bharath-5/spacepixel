@@ -62,7 +62,7 @@ public:
     D3D11Backend(const Options& o, void* win) : defs(collectTests()), dev(std::make_unique<Dx>(o)), dx(*dev) {
         for (auto& d : defs) infos.push_back({d.id, d.name, d.sector});
         base = std::make_unique<Env>(dx); Env& e = *base;
-        scene = e.tex({.w = kW, .h = kH}); bool modern = dx.fl >= D3D_FEATURE_LEVEL_11_0; if (!modern && dx.opt.stability > 0) throw std::runtime_error("--stability needs feature level 11_0, because its jobs use compute shaders"); depth = e.depth(modern ? DXGI_FORMAT_D32_FLOAT : DXGI_FORMAT_D24_UNORM_S8_UINT, kW, kH);
+        scene = e.tex({.w = kW, .h = kH}); bool modern = dx.fl >= D3D_FEATURE_LEVEL_11_0; if (!modern && dx.opt.stability > 0) throw Unsupported("--stability needs feature level 11_0, because its jobs use compute shaders"); depth = e.depth(modern ? DXGI_FORMAT_D32_FLOAT : DXGI_FORMAT_D24_UNORM_S8_UINT, kW, kH);
         if (modern) makeRenderer(e); else old = std::make_unique<OldRenderer>(e);
         if (dx.fl >= L10_0) for (auto& t : timers) { t.dis = e.query(D3D11_QUERY_TIMESTAMP_DISJOINT); t.a = e.query(D3D11_QUERY_TIMESTAMP); t.b = e.query(D3D11_QUERY_TIMESTAMP); }
         if (win) screen = std::make_unique<Screen>(dx, *base, win);

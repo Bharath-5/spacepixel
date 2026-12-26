@@ -39,7 +39,7 @@ Dx::Dx(const Options& o) : opt(o) {
     UINT flags = o.validate ? D3D11_CREATE_DEVICE_DEBUG : 0;
     HRESULT r = D3D11CreateDevice(adapter.Get(), warp ? D3D_DRIVER_TYPE_WARP : D3D_DRIVER_TYPE_UNKNOWN, nullptr, flags, levels.data(), (UINT)levels.size(), D3D11_SDK_VERSION, &dev, &fl, &ctx);
     if (r == DXGI_ERROR_SDK_COMPONENT_MISSING) throw std::runtime_error("--validate needs the Direct3D debug layer: install \"Graphics Tools\" in the optional features of Windows");
-    if (r == DXGI_ERROR_UNSUPPORTED) throw std::runtime_error("this GPU does not support Direct3D feature level " + (o.featureLevel.empty() ? "9_1" : o.featureLevel));
+    if (r == DXGI_ERROR_UNSUPPORTED) throw Unsupported("this GPU does not support Direct3D feature level " + (o.featureLevel.empty() ? "9_1" : o.featureLevel));
     HR(r);
     if (o.validate) {
         if (FAILED(dev.As(&info))) throw std::runtime_error("--validate: this Direct3D 11 implementation has no debug layer");

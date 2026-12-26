@@ -44,8 +44,8 @@ static VKAPI_ATTR VkBool32 VKAPI_CALL onMessage(VkDebugUtilsMessageSeverityFlagB
 }
 Vk::Vk(const Options& o, void* win, const Tests& tests) {
     opt = o;
-    if (volkInitialize() != VK_SUCCESS) throw std::runtime_error("no Vulkan loader found");
-    if (vkEnumerateInstanceVersion == nullptr) throw std::runtime_error("Vulkan 1.1+ loader required");
+    if (volkInitialize() != VK_SUCCESS) throw Unsupported("no Vulkan driver is installed");
+    if (vkEnumerateInstanceVersion == nullptr) throw Unsupported("the installed Vulkan loader is older than 1.1");
     std::vector<const char*> ie, layers;
     if (win) { Uint32 n; auto e = SDL_Vulkan_GetInstanceExtensions(&n); ie.assign(e, e + n);
         uint32_t k; vkEnumerateInstanceExtensionProperties(nullptr, &k, nullptr); std::vector<VkExtensionProperties> x(k); vkEnumerateInstanceExtensionProperties(nullptr, &k, x.data());
@@ -59,7 +59,8 @@ Vk::Vk(const Options& o, void* win, const Tests& tests) {
     VkApplicationInfo ai{VK_STRUCTURE_TYPE_APPLICATION_INFO}; ai.pApplicationName = "spacepixel"; ai.apiVersion = VK_API_VERSION_1_4;
     VkInstanceCreateInfo ii{VK_STRUCTURE_TYPE_INSTANCE_CREATE_INFO}; ii.pApplicationInfo = &ai;
     ii.enabledExtensionCount = (uint32_t)ie.size(); ii.ppEnabledExtensionNames = ie.data(); ii.enabledLayerCount = (uint32_t)layers.size(); ii.ppEnabledLayerNames = layers.data();
-    VK(vkCreateInstance(&ii, nullptr, &inst)); volkLoadInstance(inst);
+    VkResult made = vkCreateInstance(&ii, nullptr, &inst); if (made == VK_ERROR_INCOMPATIBLE_DRIVER) throw Unsupported("no Vulkan driver is installed");
+    VK(made); volkLoadInstance(inst);
     if (o.validate) {
         VkDebugUtilsMessengerCreateInfoEXT d{VK_STRUCTURE_TYPE_DEBUG_UTILS_MESSENGER_CREATE_INFO_EXT};
         d.messageSeverity = VK_DEBUG_UTILS_MESSAGE_SEVERITY_ERROR_BIT_EXT; d.messageType = VK_DEBUG_UTILS_MESSAGE_TYPE_VALIDATION_BIT_EXT | VK_DEBUG_UTILS_MESSAGE_TYPE_GENERAL_BIT_EXT;
@@ -68,7 +69,7 @@ Vk::Vk(const Options& o, void* win, const Tests& tests) {
     uint32_t n = 0; vkEnumeratePhysicalDevices(inst, &n, nullptr); std::vector<VkPhysicalDevice> pds(n); vkEnumeratePhysicalDevices(inst, &n, pds.data());
     int pick = -1, best = 0; std::string names; std::vector<std::string> list;         // without --device, a discrete GPU wins over an integrated one
     for (uint32_t i = 0; i < n; i++) {
-        VkPhysicalDeviceProperties p; vkGetPhysicalDeviceProperties(pds[i], &p); list.push_back(strf("%u: %s", i, p.deviceName)); names += "\n  " + list.back();
+        VkPhysicalDeviceProperties p; vkGetPhysicalDeviceProperties(pds[i], &p); list.push_back(strf("%u: %s%s", i, p.deviceName, p.deviceType == VK_PHYSICAL_DEVICE_TYPE_CPU ? kSoftware : "")); names += "\n  " + list.back();
         bool cpu = p.deviceType == VK_PHYSICAL_DEVICE_TYPE_CPU, m;
         if (o.device.empty()) m = !cpu || o.cpuFallback; else if (o.device == "lavapipe") m = cpu; else if (o.device == "intel") m = p.vendorID == 0x8086; else if (o.device.find_first_not_of("0123456789") == std::string::npos) m = o.device == std::to_string(i);
         else { auto low = [](std::string x) { for (auto& c : x) c = (char)std::tolower((unsigned char)c); return x; }; m = low(p.deviceName).find(low(o.device)) != std::string::npos; }
@@ -77,13 +78,13 @@ Vk::Vk(const Options& o, void* win, const Tests& tests) {
     }
     if (pick < 0 || o.devices) throw NoDevice("no matching Vulkan device" + (o.device.empty() ? std::string() : " for --device " + o.device) + "; available:" + (names.empty() ? " none" : names), list);
     pd = pds[pick]; vkGetPhysicalDeviceProperties(pd, &props); vkGetPhysicalDeviceMemoryProperties(pd, &mem);
-    if (props.apiVersion < VK_API_VERSION_1_3) throw std::runtime_error("the renderer needs a Vulkan 1.3 device");
+    if (props.apiVersion < VK_API_VERSION_1_3) throw Unsupported(strf("Vulkan 1.3 or newer is needed; this device has %u.%u", VK_API_VERSION_MAJOR(props.apiVersion), VK_API_VERSION_MINOR(props.apiVersion)));
     if (win && !SDL_Vulkan_CreateSurface((SDL_Window*)win, inst, nullptr, &surf)) throw std::runtime_error(std::string("surface: ") + SDL_GetError());
 
     vkGetPhysicalDeviceQueueFamilyProperties(pd, &n, nullptr); std::vector<VkQueueFamilyProperties> qs(n); vkGetPhysicalDeviceQueueFamilyProperties(pd, &n, qs.data());
     qf = ~0u; VkQueueFlags need = VK_QUEUE_GRAPHICS_BIT | VK_QUEUE_COMPUTE_BIT;
     for (uint32_t i = 0; i < n; i++) { VkBool32 pr = VK_TRUE; if (surf) vkGetPhysicalDeviceSurfaceSupportKHR(pd, i, surf, &pr); if ((qs[i].queueFlags & need) == need && pr && qf == ~0u) qf = i; }
-    if (qf == ~0u) throw std::runtime_error("no graphics+compute+present queue");
+    if (qf == ~0u) throw Unsupported(win ? "this GPU cannot draw to a window on this display; use --headless" : "no queue for both graphics and compute");
     qprops = qs[qf];
     for (uint32_t i = 0; i < n; i++) {                   // a compute family without graphics, and a transfer family without either
         auto f = qs[i].queueFlags; if (f & VK_QUEUE_GRAPHICS_BIT || !qs[i].queueCount) continue;

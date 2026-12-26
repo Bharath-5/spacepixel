@@ -3,6 +3,7 @@
 #include "harness/bench.h"
 #include "harness/stability.h"
 #include "gui/gui.h"
+#include "gui/quick_run.h"
 #include "options.h"
 #include <SDL3/SDL.h>
 #include <chrono>
@@ -82,6 +83,7 @@ static int run(int argc, char** argv) {
         if (argc == 1) { leaveOwnConsole(); return runGui(); }
         if (!parseOptions(std::vector<std::string>(argv + 1, argv + argc), o)) return kOk;
         if (o.stopOnEof) gTell = true, onInputClosed([] { gStop = 1; });
+        if (o.quick) return runQuick(o, [] { return gStop != 0; }, gTell);
         for (auto& d : {o.shots, o.record}) if (!d.empty()) std::filesystem::create_directories(d);
         BackendRegistry reg; registerVulkanBackend(reg); registerOpenClBackend(reg, createVulkanRenderer);
 #ifdef _WIN32

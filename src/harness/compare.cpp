@@ -51,12 +51,14 @@ public:
     Json parse() { auto j = value(); space(); if (i_ != s_.size()) bad(); return j; }
 };
 }
-SavedRun loadRun(const std::string& path) {
+SavedRun loadRun(const std::string& path, bool stability) {
     auto p = std::filesystem::is_directory(path) ? path + "/results.json" : path; std::ifstream f(p, std::ios::binary); if (!f) throw std::runtime_error("cannot read " + p);
     std::string s{std::istreambuf_iterator<char>(f), {}}; Json j; try { j = Parser(s).parse(); } catch (std::exception& e) { throw std::runtime_error(p + ": " + e.what()); }
     SavedRun r; r.device = j.at("device").text; r.api = j.at("api").text; r.fatal = j.at("fatal").text; r.capped = j.at("fps_capped").num != 0;
-    for (auto& t : j.at("tests").list) r.tests.push_back({t.at("id").text, t.at("status").text, t.at("detail").text, t.at("avg_fps").num, (int)t.at("frames").num});
+    for (auto& t : j.at("tests").list) r.tests.push_back({t.at("id").text, t.at("status").text, t.at("detail").text, t.at("known_fault").text, t.at("avg_fps").num, (int)t.at("frames").num});
     for (auto& b : j.at("bench").list) r.bench.push_back({b.at("id").text, b.at("name").text, b.at("unit").text, b.at("error").text, b.at("skipped").text, b.at("rate").num, b.at("low").num, b.at("high").num});
+    for (auto& p : j.at("problems").list) r.problems.push_back(p.text);
+    if (stability && j.at("problems").kind == Json::List) return r;
     if (r.tests.empty() && r.bench.empty()) throw std::runtime_error(p + " holds neither test results nor --bench results");
     return r;
 }

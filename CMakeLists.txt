@@ -35,7 +35,7 @@ add_custom_command(OUTPUT ${GEN}/features_gen.inc
   DEPENDS ${VK_XML} ${CMAKE_SOURCE_DIR}/tools/gen_features.py VERBATIM)
 
 # API-neutral code: deliberately has no Vulkan include path or library.
-add_library(core STATIC src/game/game.cpp src/harness/harness.cpp src/harness/runner.cpp src/harness/stability.cpp src/harness/stress_pool.cpp src/harness/bench.cpp src/harness/compare.cpp src/harness/html.cpp src/harness/known.cpp src/harness/picture.cpp src/platform.cpp src/options.cpp src/gui/plan.cpp)
+add_library(core STATIC src/game/game.cpp src/harness/harness.cpp src/harness/runner.cpp src/harness/stability.cpp src/harness/stress_pool.cpp src/harness/bench.cpp src/harness/compare.cpp src/harness/html.cpp src/harness/quick.cpp src/harness/known.cpp src/harness/picture.cpp src/platform.cpp src/options.cpp src/gui/plan.cpp)
 target_include_directories(core PUBLIC src)
 target_link_libraries(core PUBLIC glm::glm Threads::Threads)
 
@@ -89,7 +89,7 @@ if(WIN32)
   add_executable(d3d11_memory_growth repro/d3d11_memory_growth.cpp)
   target_link_libraries(d3d11_memory_growth PRIVATE d3d11 dxgi)
 endif()
-add_library(gui STATIC src/gui/gui.cpp src/gui/child.cpp)
+add_library(gui STATIC src/gui/gui.cpp src/gui/child.cpp src/gui/quick_run.cpp)
 target_link_libraries(gui PRIVATE core spacepixel_imgui)
 add_executable(spacepixel src/main.cpp ${VKSRC} ${GEN}/shaders_gen.cpp ${GEN}/features_gen.inc)
 target_include_directories(spacepixel PRIVATE src ${GEN})
@@ -127,6 +127,7 @@ if(BUILD_TESTING)
   endforeach()
   add_test(NAME lavapipe_stability COMMAND spacepixel --device lavapipe --headless --stability 0.15 --fill-memory 3 --out ${CMAKE_BINARY_DIR}/test-results ${VALIDATE})
   set_tests_properties(lavapipe_stability PROPERTIES FAIL_REGULAR_EXPRESSION "VALIDATION: ;Sanitizer")
+  add_test(NAME lavapipe_quick COMMAND spacepixel --quick --api vulkan --device lavapipe --headless --allow-known --out ${CMAKE_BINARY_DIR}/test-results)
   add_test(NAME lavapipe_bench COMMAND spacepixel --device lavapipe --bench --bench-seconds 0.1 --out ${CMAKE_BINARY_DIR}/test-results)
   # The same for OpenCL, on PoCL's CPU driver. Its known faults are allowed as well.
   find_file(POCL_ICD pocl.icd PATHS /etc/OpenCL/vendors)

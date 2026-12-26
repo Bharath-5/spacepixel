@@ -8,6 +8,8 @@
 void usage() {
     std::printf("SpacePixel - a space shooter that validates graphics features as you play\n"
         "Without options it opens a window in which everything can be chosen\n"
+        "  --quick             check every driver: all tests and a short stress run, on every API and GPU, with one report;\n"
+        "                      --api or --device NAME limit it. Works with --headless, --validate, --skip and --allow-known\n"
         "  --play              play the game; ends with a report like every other run\n"
         "  --devices           list the devices of the chosen --api\n"
         "  --demo              play itself start to finish, print the summary and exit\n"
@@ -48,10 +50,10 @@ void usage() {
 }
 bool parseOptions(const std::vector<std::string>& v, Options& o) {
     const std::map<std::string, std::function<void()>> flags{
-        {"--play", [] {}}, {"--demo", [&] { o.demo = true; }}, {"--devices", [&] { o.devices = true; }}, {"--stop-on-eof", [&] { o.stopOnEof = true; }}, {"--headless", [&] { o.headless = o.demo = true; }}, {"--validate", [&] { o.validate = true; }},
+        {"--play", [] {}}, {"--quick", [&] { o.quick = true; }}, {"--demo", [&] { o.demo = true; }}, {"--devices", [&] { o.devices = true; }}, {"--stop-on-eof", [&] { o.stopOnEof = true; }}, {"--headless", [&] { o.headless = o.demo = true; }}, {"--validate", [&] { o.validate = true; }},
         {"--bench", [&] { o.bench = o.headless = true; }}, {"--list", [&] { o.list = o.headless = true; }}, {"--tests-only", [&] { o.nogame = o.demo = true; }}, {"--vsync", [&] { o.vsync = true; }}, {"--disrupt", [&] { o.disrupt = o.demo = true; }}, {"--allow-known", [&] { o.allowKnown = true; }}};
     const std::map<std::string, std::function<void(const std::string&)>> values{
-        {"--api", [&](auto& s) { o.api = s; }}, {"--feature-level", [&](auto& s) { o.featureLevel = s; }}, {"--device", [&](auto& s) { o.device = s; }}, {"--test", [&](auto& s) { o.test = s; }}, {"--out", [&](auto& s) { o.out = s; }}, {"--shots", [&](auto& s) { o.shots = s; }}, {"--record", [&](auto& s) { o.record = s; }},
+        {"--api", [&](auto& s) { o.api = s; o.apiGiven = true; }}, {"--feature-level", [&](auto& s) { o.featureLevel = s; }}, {"--device", [&](auto& s) { o.device = s; }}, {"--test", [&](auto& s) { o.test = s; }}, {"--out", [&](auto& s) { o.out = s; }}, {"--shots", [&](auto& s) { o.shots = s; }}, {"--record", [&](auto& s) { o.record = s; }},
         {"--stability", [&](auto& s) { o.stability = std::stod(s); if (!(o.stability > 0 && o.stability <= 1e5)) throw std::invalid_argument(s); }},
         {"--baseline", [&](auto& s) { o.baseline = s; }}, {"--bench-seconds", [&](auto& s) { o.benchSeconds = std::stod(s); if (!(o.benchSeconds > 0 && o.benchSeconds <= 600)) throw std::invalid_argument(s); }},
         {"--tolerance", [&](auto& s) { o.tolerance = std::stod(s) / 100; if (!(o.tolerance > 0 && o.tolerance < 1)) throw std::invalid_argument(s); }},
@@ -69,6 +71,7 @@ bool parseOptions(const std::vector<std::string>& v, Options& o) {
         if (++i >= v.size()) throw std::runtime_error(a + " needs a value");
         try { f->second(v[i]); } catch (std::logic_error&) { throw std::runtime_error("bad value for " + a + ": " + v[i]); }
     }
+    if (o.quick && (o.sector || o.nogame || o.demo != o.headless || o.list || o.devices || o.bench || o.stability > 0 || o.fillMemory || o.disrupt || !(o.test + o.record + o.shots + o.baseline + o.allowFail + o.featureLevel).empty())) throw std::runtime_error("--quick chooses its own tests; it works with --api, --device, --headless, --validate, --skip, --allow-known, --gpu-timeout and --out");
     if (o.stability > 0 && (o.sector || o.nogame || o.list || !o.record.empty())) throw std::runtime_error("--stability runs its own workload; it cannot be combined with --sector, --tests-only, --list or --record");
     if (o.bench && (o.sector || o.nogame || o.list || o.validate || o.stability > 0 || !o.record.empty())) throw std::runtime_error("--bench runs its own workload; it cannot be combined with --sector, --tests-only, --list, --validate, --stability or --record");
     if (o.disrupt && (o.bench || o.list || !o.record.empty())) throw std::runtime_error("--disrupt cannot be combined with --bench, --list or --record");

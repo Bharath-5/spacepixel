@@ -12,6 +12,7 @@
 
 struct Options {
     bool demo = false, headless = false, validate = false, list = false, nogame = false, vsync = false;
+    bool quick = false, apiGiven = false;        // --quick: every API on every GPU, or only the --api given
     bool disrupt = false, allowKnown = false;    // --disrupt: change the window all the time, and replace the device between sectors
     bool bench = false;                          // --bench
     bool devices = false, stopOnEof = false;     // --devices; --stop-on-eof: end the run when the standard input closes, for the GUI
@@ -33,6 +34,9 @@ struct DeviceLost : std::runtime_error { using runtime_error::runtime_error; };
 struct DeviceHung : DeviceLost { using DeviceLost::DeviceLost; };
 // No device fits --device. devices: one line each, starting with the index.
 struct NoDevice : std::runtime_error { std::vector<std::string> devices; NoDevice(const std::string& m, std::vector<std::string> d) : runtime_error(m), devices(std::move(d)) {} };
+// This computer or device cannot run this API at all, which is no fault of a driver.
+struct Unsupported : std::runtime_error { explicit Unsupported(const std::string& m) : runtime_error("not supported: " + m) {} };
+inline constexpr const char* kSoftware = " [software]";           // ends the name of a device that is no GPU in the list of devices
 // Thrown by beginTest when support is only discovered during setup; reported as SKIPPED.
 struct SkipTest : std::runtime_error { using runtime_error::runtime_error; };
 

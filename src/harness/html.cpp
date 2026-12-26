@@ -1,6 +1,7 @@
 #include "harness/html.h"
 #include "game/sectors.h"
 #include "harness/picture.h"
+#include "harness/quick.h"
 #include "platform.h"
 #include <ctime>
 
@@ -80,4 +81,34 @@ void HtmlSink::write(std::FILE* f, const RunResult& r0) const {
 }
 void writeHtmlText(std::FILE* f, const std::string& title, const std::string& device, const std::string& api, int verdict, const std::string& result, const std::string& text) {
     head(f, title, device, verdict == 0 ? "good" : verdict == 1 ? "bad" : "known", result); where(f, device, api); put(f, "</dl>\n<pre>" + xml(text, true) + "</pre>\n</main></body></html>\n");
+}
+
+void writeQuickHtml(std::FILE* f, const QuickResult& r) {
+    auto colour = [](QuickState s) { return s == QuickState::Good ? "good" : s == QuickState::Bad ? "bad" : s == QuickState::Missing ? "skip" : "known"; };
+    auto v = verdict(r); char d[40]; std::time_t t = std::time(nullptr); std::strftime(d, sizeof d, "%Y-%m-%d %H:%M", std::localtime(&t));
+    head(f, "SpacePixel quick check", systemName(), colour(v), verdictText(v));
+    row(f, "System", systemName() + ", " + std::to_string(sizeof(void*) * 8) + "-bit program"); row(f, "Date", d); row(f, "Time", number(r.seconds) + " s");
+    put(f, "</dl>\n<div class=\"wide\"><table><thead><tr><th>API</th><th>Device</th><th>Part</th><th>Result</th></tr></thead><tbody>\n");
+    for (auto& p : r.parts) put(f, "<tr><td>" + xml(p.api) + "</td><td>" + xml(p.device) + "</td><td>" + (p.folder.empty() ? xml(p.what) : "<a href=\"" + xml(p.folder) + "/report.html\">" + xml(p.what) + "</a>") + "</td><td class=\"" + colour(p.state) + "\">" + xml(p.text) + "</td></tr>\n");
+    put(f, "</tbody></table></div>\n<p class=\"dim\">The links open the full reports, if this page is still in its folder. A check without problems does not prove that a driver has none.</p>\n");
+    int shown = 0;
+    for (bool known : {false, true}) {
+        bool first = true;
+        for (auto& p : r.parts) for (auto& x : p.problems) {
+            if (x.known.empty() == known) continue;
+            if (first) put(f, known ? "<h2>Known faults of these drivers</h2>\n" : "<h2>New problems</h2>\n");
+            first = false; put(f, "<div class=\"card\"><h3>" + xml(x.id) + "</h3>\n<p class=\"dim\">" + xml(p.api + " on " + p.device) + "</p>\n<p>" + xml(x.detail) + "</p>\n");
+            if (known) put(f, "<p class=\"known\">Known fault: " + xml(x.known) + "</p>\n");
+            if (!x.pictures.empty() && shown++ < kEmbedded) {
+                put(f, "<div class=\"pics\">");
+                for (auto [name, caption] : {std::pair{"expected", "Expected"}, {"actual", "Actual"}, {"difference", "Difference"}}) {
+                    std::string b; if (std::FILE* i = std::fopen((x.pictures + "-" + name + ".png").c_str(), "rb")) { for (int c; (c = std::fgetc(i)) != EOF;) b += (char)c; std::fclose(i); }
+                    if (!b.empty()) put(f, std::string("<figure><img src=\"data:image/png;base64,") + base64(b) + "\" alt=\"" + caption + "\"><figcaption>" + caption + "</figcaption></figure>");
+                }
+                put(f, "</div>\n");
+            }
+            put(f, "</div>\n");
+        }
+    }
+    put(f, "</main></body></html>\n");
 }

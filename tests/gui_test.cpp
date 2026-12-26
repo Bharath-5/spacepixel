@@ -2,12 +2,16 @@
 // the program it starts does. No window or GPU needed.
 #include "gui/child.h"
 #include "gui/plan.h"
+#include "gui/quick_run.h"
+#include "harness/quick.h"
 #include "options.h"
 #include "platform.h"
 #include <algorithm>
 #include <atomic>
 #include <cstdio>
 #include <cstdlib>
+#include <filesystem>
+#include <fstream>
 #include <set>
 
 static int bad = 0;
@@ -44,9 +48,62 @@ static void children() {
     CHECK(c.start({"--act", "hang"})); Uint64 t = SDL_GetTicks(); c.close(); CHECK(!c.running() && SDL_GetTicks() - t < 5000);
 }
 
+// The quick check with this program in the driver's place. FAKE says what it does wrong.
+static std::string gFake;
+static int fake(const std::vector<std::string>& a) {
+    auto value = [&](const char* n) { auto i = std::find(a.begin(), a.end(), n); return i == a.end() || i + 1 == a.end() ? std::string() : *(i + 1); };
+    auto end = [](int rc) { std::printf("EXIT %d\n", rc); std::fflush(stdout); return rc; };
+    if (holds(a, "--devices")) {
+        if (gFake == "none") { std::printf("0: llvmpipe%s\nwarp: Microsoft's software renderer\n", kSoftware); return end(0); }
+        if (gFake == "missing") { std::printf("error: %s\n", Unsupported("nothing is installed").what()); return end(2); }
+        if (gFake == "list-crash") std::_Exit(77);
+        std::printf("a warning: from a library\n0: Good GPU\n1: llvmpipe%s\n", kSoftware); return end(0);
+    }
+    if (gFake == "old") { std::printf("error: %s\n", Unsupported("this device has 1.2").what()); return end(2); }
+    if (gFake == "start") { std::printf("error: vkCreateDevice failed\n"); return end(2); }
+    bool stress = holds(a, "--stability"); if (gFake == "no-window" && stress && !holds(a, "--headless")) { std::printf("error: %s\n", Unsupported("no window").what()); return end(2); }
+    std::string dir = value("--out") + (stress ? "/stress" : "/tests"); std::filesystem::create_directories(dir);
+    std::printf("[12:00:00] 3 tests, results in %s\n[12:00:00] [  1/3] START   one\n", dir.c_str()); std::fflush(stdout);
+    if (gFake == "crash" && !stress) std::_Exit(77);
+    if (gFake == "hang" && !stress) for (;;) SDL_Delay(1000);
+    if (gFake == "wait") { onInputClosed([] { gEnd = true; }); while (!gEnd) SDL_Delay(5); }
+    std::ofstream f(dir + "/results.json"); int rc = 0;
+    if (stress) { bool bad = gFake == "unstable"; f << "{\"result\":\"" << (bad ? "unstable" : "stable") << "\",\"device\":\"Good GPU [1.0]\",\"problems\":[" << (bad ? "\"compute: wrong result\"" : "") << "]}"; rc = bad; }
+    else {
+        bool both = gFake == "both", known = gFake == "known" || both, fresh = gFake == "wrong" || both, fatal = gFake == "fatal"; rc = fatal ? 2 : gFake == "wait" ? 3 : known || fresh;
+        f << "{\"fatal\":\"" << (fatal ? "the program crashed: X" : "") << "\",\"device\":\"Good GPU [1.0]\",\"tests\":[{\"id\":\"one\",\"status\":\"" << (known ? "FAIL" : "PASS") << "\",\"detail\":\"d1\"" << (known ? ",\"known_fault\":\"it is known\"" : "")
+          << "},{\"id\":\"two\",\"status\":\"" << (fresh || fatal ? "FAIL" : gFake == "wait" ? "NOT RUN" : "PASS") << "\",\"detail\":\"" << (fatal ? "the program crashed: X" : "<wrong>") << "\"},{\"id\":\"three\",\"status\":\"SKIPPED\",\"detail\":\"\"}]}";
+    }
+    return end(rc);
+}
+static void quick() {
+    std::error_code e; auto root = std::filesystem::temp_directory_path() / ("spacepixel-quick-test-" + std::to_string(SDL_GetPerformanceCounter()));
+    struct Case { const char *fake; int code; const char *result, *has; };
+    for (auto& c : {Case{"fine", 0, "No problems found", "2 passed, no new failures, 1 skipped"}, {"no-window", 0, "No problems found", "every result was correct (without a window"}, {"known", 1, "Only known problems", "known: one: it is known"}, {"wrong", 1, "New problems found", "two: <wrong>"}, {"both", 1, "New problems found", "1 new failure, 1 known fault"},
+        {"fatal", 1, "New problems found", "two: the program crashed: X"}, {"crash", 1, "New problems found", "one: the program ended without finishing"}, {"hang", 1, "New problems found", "one: nothing happened for too long"}, {"unstable", 1, "New problems found", "stress: compute: wrong result"},
+        {"start", 1, "New problems found", "start: vkCreateDevice failed"}, {"old", 2, "Nothing to test", "not supported: this device has 1.2"}, {"none", 2, "Nothing to test", "no GPU driver found"}, {"missing", 2, "Nothing to test", "nothing is installed"},
+        {"list-crash", 1, "New problems found", "crash: the program ended"}, {"wait", 3, "Not finished", "1 passed, no new failures, 1 skipped, 1 not run"}}) {
+        std::string name = c.fake; SDL_SetEnvironmentVariable(SDL_GetEnvironment(), "SPACEPIXEL_FAKE", c.fake, true);
+        Options o; o.out = (root / name).string(); o.api = "vulkan"; o.apiGiven = true; Uint64 t = SDL_GetTicks();
+        int rc = runQuick(o, [&] { return name == "wait" && SDL_GetTicks() - t > 700; }, false, name == "hang" ? 1.5 : 60); CHECK(rc == c.code);
+        std::string text, page; for (auto& d : std::filesystem::directory_iterator(o.out)) { std::ifstream a(d.path() / "summary.txt"), b(d.path() / "report.html"); text.assign(std::istreambuf_iterator<char>(a), {}); page.assign(std::istreambuf_iterator<char>(b), {}); }
+        if (text.find(c.has) == text.npos || text.find(std::string("RESULT: ") + c.result) == text.npos) { std::printf("%s: missing in the summary: %s / %s\n%s\n", c.fake, c.has, c.result, text.c_str()); bad++; }
+        CHECK(page.find(c.result) != page.npos && page.find("</html>") != page.npos && page.find("<wrong>") == page.npos);
+        CHECK(name != "crash" || text.find("Stress: every result was correct") != text.npos);   // a crash ends only its own part
+    }
+    QuickResult r; CHECK(verdict(r) == QuickState::Missing); CHECK(quickExitCode(QuickState::Known, true) == 0 && quickExitCode(QuickState::Known, false) == 1 && quickExitCode(QuickState::Bad, true) == 1);
+    std::filesystem::remove_all(root, e);
+}
+
 int main(int argc, char** argv) {
     if (argc > 2 && std::string(argv[1]) == "--act") return act(argv[2]);
-    children();
+    if (const char* f = SDL_getenv("SPACEPIXEL_FAKE"); f && argc > 1) { gFake = f; return fake({argv + 1, argv + argc}); }
+    children(); quick();
+    for (int bits = 0; bits < 64; bits++) {
+        Plan p; p.api = "opencl"; p.validate = bits & 1; p.headless = bits & 2; p.allowKnown = bits & 4; if (bits & 8) p.skip = "a,b"; if (bits & 16) p.gpuTimeout = 9; if (bits & 32) p.out = "x", p.injectFail = "all"; p.disrupt = p.vsync = true; p.record = p.shots = "r"; p.test = "t"; p.sector = 2;
+        CHECK(p.mode == Mode::Quick && p.problem().empty()); Options o; parseOptions(p.args(), o); CHECK(o.quick && !o.apiGiven && o.validate == p.validate && o.headless == p.headless && o.allowKnown == p.allowKnown && o.skip == p.skip && !o.disrupt);
+    }
+    for (std::vector<std::string> a : {std::vector<std::string>{"--quick", "--sector", "2"}, {"--quick", "--demo"}, {"--quick", "--bench"}, {"--quick", "--test", "x"}}) { bool threw = false; try { Options o; parseOptions(a, o); } catch (std::exception&) { threw = true; } CHECK(threw); }
     std::set<std::string> used; int n = 0;
     for (Mode m : {Mode::Play, Mode::Tests, Mode::Demo, Mode::Stability, Mode::Bench}) for (const char* api : {"vulkan", "opencl", "d3d11", "d3d12"}) for (int bits = 0; bits < 1 << 11; bits++) {
         auto on = [&](int i) { return (bits >> i & 1) != 0; }; Plan p; p.mode = m; p.api = api;
