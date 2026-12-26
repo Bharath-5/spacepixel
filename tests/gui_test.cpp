@@ -71,9 +71,9 @@ static int fake(const std::vector<std::string>& a) {
     std::ofstream f(dir + "/results.json"); int rc = 0;
     if (stress) { bool bad = gFake == "unstable"; f << "{\"result\":\"" << (bad ? "unstable" : "stable") << "\",\"device\":\"Good GPU [1.0]\",\"problems\":[" << (bad ? "\"compute: wrong result\"" : "") << "]}"; rc = bad; }
     else {
-        bool both = gFake == "both", known = gFake == "known" || both, fresh = gFake == "wrong" || both, fatal = gFake == "fatal"; rc = fatal ? 2 : gFake == "wait" ? 3 : known || fresh;
+        bool both = gFake == "both", known = gFake == "known" || both, fresh = gFake == "wrong" || both, fatal = gFake == "fatal" || gFake == "known-fatal"; rc = fatal ? 2 : gFake == "wait" ? 3 : known || fresh;
         f << "{\"fatal\":\"" << (fatal ? "the program crashed: X" : "") << "\",\"device\":\"Good GPU [1.0]\",\"tests\":[{\"id\":\"one\",\"status\":\"" << (known ? "FAIL" : "PASS") << "\",\"detail\":\"d1\"" << (known ? ",\"known_fault\":\"it is known\"" : "")
-          << "},{\"id\":\"two\",\"status\":\"" << (fresh || fatal ? "FAIL" : gFake == "wait" ? "NOT RUN" : "PASS") << "\",\"detail\":\"" << (fatal ? "the program crashed: X" : "<wrong>") << "\"},{\"id\":\"three\",\"status\":\"SKIPPED\",\"detail\":\"\"}]}";
+          << "},{\"id\":\"two\",\"status\":\"" << (fresh || fatal ? "FAIL" : gFake == "wait" ? "NOT RUN" : "PASS") << "\",\"detail\":\"" << (fatal ? "the program crashed: X" : "<wrong>") << "\"" << (gFake == "known-fatal" ? ",\"known_fault\":\"known crash\"" : "") << "},{\"id\":\"three\",\"status\":\"SKIPPED\",\"detail\":\"\"}]}";
     }
     return end(rc);
 }
@@ -81,7 +81,7 @@ static void quick() {
     std::error_code e; auto root = std::filesystem::temp_directory_path() / ("spacepixel-quick-test-" + std::to_string(SDL_GetPerformanceCounter()));
     struct Case { const char *fake; int code; const char *result, *has; };
     for (auto& c : {Case{"fine", 0, "No problems found", "2 passed, no new failures, 1 skipped"}, {"no-window", 0, "No problems found", "every result was correct (without a window"}, {"known", 1, "Only known problems", "known: one: it is known"}, {"wrong", 1, "New problems found", "two: <wrong>"}, {"both", 1, "New problems found", "1 new failure, 1 known fault"},
-        {"fatal", 1, "New problems found", "two: the program crashed: X"}, {"crash", 1, "New problems found", "one: the program ended without finishing"}, {"hang", 1, "New problems found", "one: nothing happened for too long"}, {"unstable", 1, "New problems found", "stress: compute: wrong result"},
+        {"fatal", 1, "New problems found", "two: the program crashed: X"}, {"known-fatal", 1, "Only known problems", "known: two: known crash"}, {"crash", 1, "New problems found", "one: the program ended without finishing"}, {"hang", 1, "New problems found", "one: nothing happened for too long"}, {"unstable", 1, "New problems found", "stress: compute: wrong result"},
         {"start", 1, "New problems found", "start: vkCreateDevice failed"}, {"old", 2, "Nothing to test", "not supported: this device has 1.2"}, {"none", 2, "Nothing to test", "no GPU driver found"}, {"missing", 2, "Nothing to test", "nothing is installed"},
         {"list-crash", 1, "New problems found", "crash: the program ended"}, {"wait", 3, "Not finished", "1 passed, no new failures, 1 skipped, 1 not run"}}) {
         std::string name = c.fake; SDL_SetEnvironmentVariable(SDL_GetEnvironment(), "SPACEPIXEL_FAKE", c.fake, true);

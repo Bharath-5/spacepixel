@@ -57,7 +57,7 @@ void judge(QuickPart& p, const QuickEnd& e) {
     if (!last.empty() && !loaded) p.finished.push_back(last);
     p.broken = (e.crashed || e.silent || !r.fatal.empty()) && !p.finished.empty() && (!loaded || open);
     std::string at = last.empty() ? "" : " in " + last;
-    if (!r.fatal.empty()) { if (!told) bad("stopped", r.fatal); p.state = QuickState::Bad; }
+    if (!r.fatal.empty()) { if (!told) bad("stopped", r.fatal); }   // a test that ended the run has been counted above, as new or known
     else if (e.silent) bad(last.empty() ? "hang" : last, "nothing happened for too long" + at + ", so the check ended it. The driver probably hangs");
     else if (e.crashed) bad(last.empty() ? "crash" : last, "the program ended without finishing" + at + ". The driver probably crashed it");
     else if (e.stopped || e.code == kIncomplete) { if (p.state != QuickState::Bad) p.state = QuickState::Stopped; }

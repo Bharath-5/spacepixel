@@ -532,6 +532,16 @@ fault. `repro/vk_float_controls2.cpp` and `repro/vk_sliced_3d_view.cpp` are smal
   outside the view. In an image with 4 slices, views of 1 or 2 slices are wrong and views of 3 or 4 are correct. All the
   numbers fit a driver that takes the block depth from `sliceCount` instead of from the depth of the image.
 
+Four Vulkan tests fail on Intel UHD Graphics with Windows (driver 31.0.101.4502), the same way in each of several runs. All pass on NVIDIA, on
+Mesa's Intel driver and on lavapipe, the last two without validation errors. We have not tried a newer driver or reported them yet:
+
+- `subgroup_size`: with a required subgroup size, the sizes are right, but the constant `0xff000000` that the shader adds is missing.
+- `dynamic_depth_clamp`: after `vkCmdSetDepthClampEnableEXT` turns clamping off, geometry beyond the far plane is still drawn.
+- `dynamic_depth_range`: `vkCmdSetDepthClipNegativeOneToOneEXT` has no effect. The same setting in the pipeline works.
+- `ycbcr_444`: the driver crashes (in `igvk64.dll`), although it reports the format as usable. Use `--skip ycbcr_444` for a full run.
+
+`stream_output` fails there with Direct3D 12: some captured values are 0. Which ones differs between runs, and the cause is not known.
+
 Direct3D 11 stability runs on the same NVIDIA GPU use more and more memory: private memory grew from 691 to 1515 MB in 15
 minutes, with no sign of levelling off and no wrong results. The program's own data stayed at 10 MB or less, so the memory is
 held outside it. On the Intel GPU of the same laptop, the same program stayed flat (777 to 808 MB in 10 minutes and more

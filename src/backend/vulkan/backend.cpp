@@ -57,12 +57,13 @@ public:
         if (vk.surf) swap = std::make_unique<Swapchain>(vk, *base, scene, win, o.vsync);
         auto dp = vk.propsOf<VkPhysicalDeviceDriverProperties>(VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_DRIVER_PROPERTIES);
         driverId = dp.driverID; name = strf("%s [%s %s]", vk.props.deviceName, dp.driverName, dp.driverInfo);
+        if (driverId == VK_DRIVER_ID_INTEL_PROPRIETARY_WINDOWS) name.insert(name.size() - 1, strf(" %u.%u", vk.props.driverVersion >> 14, vk.props.driverVersion & 0x3fff));   // the last two parts of the version Windows shows, which its texts leave out
     }
     ~VulkanBackend() override { load.reset(); try { vk.idle(); } catch (std::exception&) {} }
     std::string deviceName() const override { return name; }
     std::string deviceTag() const override { return vk.props.deviceType == VK_PHYSICAL_DEVICE_TYPE_CPU ? "lavapipe" : vk.props.vendorID == 0x8086 ? "intel" : vk.props.vendorID == 0x1002 ? "amd" : vk.props.vendorID == 0x10DE ? "nvidia" : "gpu"; }
     std::string apiName() const override { return strf("Vulkan %u.%u.%u", VK_API_VERSION_MAJOR(vk.props.apiVersion), VK_API_VERSION_MINOR(vk.props.apiVersion), VK_API_VERSION_PATCH(vk.props.apiVersion)); }
-    Driver driver() const override { return {driverId == VK_DRIVER_ID_NVIDIA_PROPRIETARY ? "nvidia" : driverId == VK_DRIVER_ID_MESA_LLVMPIPE ? "lavapipe" : "", name}; }
+    Driver driver() const override { return {driverId == VK_DRIVER_ID_NVIDIA_PROPRIETARY ? "nvidia" : driverId == VK_DRIVER_ID_INTEL_PROPRIETARY_WINDOWS ? "intel-windows" : driverId == VK_DRIVER_ID_MESA_LLVMPIPE ? "lavapipe" : "", name}; }
     bool uncapped() const override { return !swap || swap->uncapped(); }
     const std::vector<TestInfo>& tests() const override { return infos; }
     std::string skipReason(int i) override { for (auto& n : defs[i].need) if (auto m = vk.missing(n); !m.empty()) return m; for (auto& n : defs[i].side) if (auto m = missingSide(vk, n); !m.empty()) return m; return ""; }
