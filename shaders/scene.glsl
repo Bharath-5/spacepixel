@@ -6,10 +6,13 @@ layout(binding=2) uniform U{mat4 vp;vec4 tint;};
 layout(location=0) in vec2 uv; layout(location=0) out vec4 o;
 float h(vec2 p){p=fract(p*vec2(123.34,456.21));p+=dot(p,p+45.32);return fract(p.x*p.y);}
 float n(vec2 p){vec2 i=floor(p),f=fract(p);f=f*f*(3-2*f);return mix(mix(h(i),h(i+vec2(1,0)),f.x),mix(h(i+vec2(0,1)),h(i+vec2(1,1)),f.x),f.y);}
-float fbm(vec2 p){return n(p)*.6+n(p*2.1+7)*.28+n(p*4.3+3)*.12;}
+float fbm(vec2 p){return n(p)*.68+n(p*2.3+7)*.32;}
 void main(){
-  vec2 p=uv*vec2(16./9.,1); vec3 c=vec3(.008,.01,.025);
-  float f=fbm(p*3+vec2(pc.a*7.3,pc.a*3.1-pc.t*.12)); c+=tint.rgb*smoothstep(.35,.9,f)*1.3;
+  vec2 p=uv*vec2(16./9.,1); vec2 s=vec2(pc.a*7.3,pc.a*3.1-pc.t*.12);
+  float g=n(p*1.3+s*.5+20), f=fbm(p*2.6+s+g*1.5), f2=f*f;   // g bends the clouds and moves their colour between the sector's and violet
+  vec3 c=mix(vec3(.012,.02,.055),vec3(.04,.02,.085),uv.y)+tint.rgb*.1;
+  c+=mix(vec3(.1,.06,.27),tint.rgb*1.05,smoothstep(.25,.7,g))*smoothstep(.35,.95,f)+tint.rgb*f2*f2*f*.8;
+  c*=1.1-1.1*dot(uv-.5,uv-.5); c+=(fract(52.98*fract(dot(gl_FragCoord.xy,vec2(.0671,.00584))))-.5)/255;   // darker corners; noise against visible steps between shades
   for(int l=1;l<4;l++){ vec2 q=p*(14.*l)+vec2(l*3.7,-pc.t*(4.5/l+pc.x*30)); vec2 g=floor(q); float r=h(g+l); if(r>.93){ vec2 d=fract(q)-.5; d.y/=1+pc.x*8; c+=vec3(.8,.9,1)*smoothstep(.13,.0,length(d))*(r-.93)*14/l; } }
   o=vec4(c,1);
 }

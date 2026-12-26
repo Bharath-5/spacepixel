@@ -4,10 +4,13 @@ void main(uint id : SV_VertexID, out float2 uv : UV, out float4 p : SV_Position)
 cbuffer S : register(b1) { float4 vp[4]; float4 tint; uint4 core; };
 float h(float2 p) { p = frac(p * float2(123.34, 456.21)); p += dot(p, p + 45.32); return frac(p.x * p.y); }
 float n(float2 p) { float2 i = floor(p), f = frac(p); f = f * f * (3 - 2 * f); return lerp(lerp(h(i), h(i + float2(1, 0)), f.x), lerp(h(i + float2(0, 1)), h(i + float2(1, 1)), f.x), f.y); }
-float fbm(float2 p) { return n(p) * .6 + n(p * 2.1 + 7) * .28 + n(p * 4.3 + 3) * .12; }
-float4 main(float2 uv : UV) : SV_Target {
-  float2 p = uv * float2(16. / 9., 1); float3 c = float3(.008, .01, .025);
-  float f = fbm(p * 3 + float2(A * 7.3, A * 3.1 - T * .12)); c += tint.rgb * smoothstep(.35, .9, f) * 1.3;
+float fbm(float2 p) { return n(p) * .68 + n(p * 2.3 + 7) * .32; }
+float4 main(float2 uv : UV, float4 at : SV_Position) : SV_Target {
+  float2 p = uv * float2(16. / 9., 1), s = float2(A * 7.3, A * 3.1 - T * .12);
+  float cloud = n(p * 1.3 + s * .5 + 20), f = fbm(p * 2.6 + s + cloud * 1.5), f2 = f * f;   // cloud bends the clouds and moves their colour between the sector's and violet
+  float3 c = lerp(float3(.012, .02, .055), float3(.04, .02, .085), uv.y) + tint.rgb * .1;
+  c += lerp(float3(.1, .06, .27), tint.rgb * 1.05, smoothstep(.25, .7, cloud)) * smoothstep(.35, .95, f) + tint.rgb * f2 * f2 * f * .8;
+  c *= 1.1 - 1.1 * dot(uv - .5, uv - .5); c += (frac(52.98 * frac(dot(at.xy, float2(.0671, .00584)))) - .5) / 255;   // darker corners; noise against visible steps between shades
   [unroll] for (int l = 1; l < 4; l++) {
     float2 q = p * (14. * l) + float2(l * 3.7, -T * (4.5 / l + X * 30)); float2 g = floor(q); float r = h(g + l);
     if (r > .93) { float2 d = frac(q) - .5; d.y /= 1 + X * 8; c += float3(.8, .9, 1) * (1 - smoothstep(0, .13, length(d))) * (r - .93) * 14 / l; }
