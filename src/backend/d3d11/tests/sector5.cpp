@@ -62,5 +62,25 @@ T.push_back({5, "tiled_resources", "TILED RESOURCES", {"tiled"}, {}, [](Env& e) 
     e.frame = [=](Ctx c, float) { ComPtr<ID3D11DeviceContext2> x; HR(c->QueryInterface(IID_PPV_ARGS(&x))); UINT z[4] = {}; c->ClearUnorderedAccessViewUint(one.u.Get(), z); c->CopySubresourceRegion(b.Get(), 0, 0, 0, 0, src.b.Get(), 0, nullptr); c->CopySubresourceRegion(b.Get(), 0, kTile, 0, 0, one.b.Get(), 0, nullptr); x->TiledResourceBarrier(b.Get(), b.Get()); D3D11_BOX r{2 * kTile, 0, 0, 2 * kTile + 16384, 1, 1}; c->CopySubresourceRegion(o.b.Get(), 0, 0, 0, 0, b.Get(), 0, &r); };
     e.check = [=, &e] { e.grid(o, pat, "data written through tile 0, read through tile 2"); };
 }});
+T.push_back({5, "tile_copies", "COPYING TILES", {"tiled"}, {}, [](Env& e) {
+    ComPtr<ID3D11DeviceContext2> c2; HR(e.dx.ctx.As(&c2)); ComPtr<ID3D11Device2> d2; HR(e.dx.dev.As(&d2)); constexpr UINT kTile = 65536; auto pool = e.raw({2 * kTile, D3D11_USAGE_DEFAULT, 0, 0, D3D11_RESOURCE_MISC_TILE_POOL, 0}), b = e.raw({4 * kTile, D3D11_USAGE_DEFAULT, kSrv | kUav, 0, D3D11_RESOURCE_MISC_TILED, 0}), line = e.raw({2 * kTile, D3D11_USAGE_DEFAULT, kSrv, 0, 0, 0});
+    UINT tiles = 0; d2->GetResourceTiling(b.Get(), &tiles, nullptr, nullptr, nullptr, 0, nullptr); e.eq(e.obs(tiles), 4u, "tiles of the buffer"); const D3D11_TILE_REGION_SIZE one{1, FALSE, 0, 0, 0}; const D3D11_TILED_RESOURCE_COORDINATE t0{0, 0, 0, 0}, t1{1, 0, 0, 0}, t3{3, 0, 0, 0};
+    {   std::lock_guard l(e.dx.lock); const D3D11_TILED_RESOURCE_COORDINATE at[2] = {t0, t1}; const D3D11_TILE_REGION_SIZE n[2] = {one, one}; UINT fl = 0, from = 0, cnt = 2; HR(c2->UpdateTileMappings(b.Get(), 2, at, n, pool.Get(), 1, &fl, &from, &cnt, 0)); HR(c2->CopyTileMappings(b.Get(), &t3, b.Get(), &t1, &one, 0)); }   // tile 3 is now the same memory as tile 1
+    auto src = pattern(kTile / 4); auto o = e.out();
+    e.frame = [=](Ctx c, float) {
+        ComPtr<ID3D11DeviceContext2> x; HR(c->QueryInterface(IID_PPV_ARGS(&x))); x->UpdateTiles(b.Get(), &t1, &one, src.data(), 0); x->TiledResourceBarrier(b.Get(), b.Get());
+        x->CopyTiles(b.Get(), &t3, &one, line.Get(), kTile, D3D11_TILE_COPY_SWIZZLED_TILED_RESOURCE_TO_LINEAR_BUFFER); x->CopyTiles(b.Get(), &t0, &one, line.Get(), kTile, D3D11_TILE_COPY_LINEAR_BUFFER_TO_SWIZZLED_TILED_RESOURCE); D3D11_BOX r{0, 0, 0, 16384, 1, 1}; c->CopySubresourceRegion(o.b.Get(), 0, 0, 0, 0, b.Get(), 0, &r);
+    };
+    e.check = [=, &e] { e.grid(o, pat, "updated in tile 1, read from tile 3, copied to tile 0"); };
+}});
+T.push_back({5, "shared_texture", "TEXTURE SHARED BY TWO DEVICES", {}, {}, [](Env& e) {
+    if (e.dx.wine) throw SkipTest("Wine cannot share textures between devices");   // DXVK crashes there
+    ComPtr<ID3D11Device> dev; ComPtr<ID3D11DeviceContext> ctx; HR(D3D11CreateDevice(e.dx.adapter.Get(), D3D_DRIVER_TYPE_UNKNOWN, nullptr, 0, &e.dx.fl, 1, D3D11_SDK_VERSION, &dev, nullptr, &ctx));
+    auto i = e.target(); Tex t; ComPtr<ID3D11Texture2D> remote; ComPtr<IDXGIKeyedMutex> a, b;
+    t = e.tex({.misc = D3D11_RESOURCE_MISC_SHARED_KEYEDMUTEX}); ComPtr<IDXGIResource> r; HR(t.r.As(&r)); HANDLE h{}; HR(r->GetSharedHandle(&h)); HR(dev->OpenSharedResource(h, IID_PPV_ARGS(&remote))); HR(t.r.As(&a)); HR(remote.As(&b));
+    auto v = pattern(); auto lock = [](const ComPtr<IDXGIKeyedMutex>& m, UINT64 key) { HRESULT r = m->AcquireSync(key, 5000); HR(r); if (r != S_OK) throw std::runtime_error(strf("AcquireSync(%llu) returned 0x%08lx", (unsigned long long)key, (unsigned long)r)); };   // a timeout counts as success
+    e.frame = [=](Ctx c, float) { lock(b, 0); ctx->UpdateSubresource(remote.Get(), 0, nullptr, v.data(), 256, 0); HR(b->ReleaseSync(1)); lock(a, 1); copy(c, i.r.Get(), t.r.Get()); HR(a->ReleaseSync(0)); };   // the second device writes, ours reads
+    e.check = [=, &e] { e.grid(i, pat, "written by the other device"); };
+}, L10_0});
 }
 }

@@ -94,5 +94,28 @@ T.push_back({3, "rw_texture", "WRITABLE TEXTURES", {}, {}, [](Env& e) {
 T.push_back({3, "msaa_load", "READING SINGLE SAMPLES", {}, {}, [](Env& e) {
     auto m = e.tex({.samples = 4}); auto i = e.target(); auto p = e.pipe("quad", "color"), r = e.pipe("quad", "ms"); p.mask = 5; auto s = e.sampler(); e.frame = [=, &e](Ctx c, float) { e.begin(c, m); e.bind(c, p); quad(e, c, rect(0, 0, 32, 64, WHITE)); textured(e, i, r, m.s.Get(), s, c, rect(0, 0, 64, 64)); }; e.check = [=, &e] { e.grid(i, [](uint32_t k) { return (k & 63) < 32 ? rgba(255, 0, 255) : uBLACK; }, "samples 0 and 2 of 0, 1, 2"); };
 }, L10_1});
+T.push_back({3, "vertex_texture", "TEXTURES IN VERTEX SHADERS", {}, {}, [](Env& e) {
+    std::vector<uint32_t> v(16); for (int k = 0; k < 8; k++) { int h = 8 + k * 6; v[(size_t)k] = rgba(h - 4, 0, 0); v[(size_t)k + 8] = rgba(h + 4, 0, 0); } auto t = picture(e, 8, 2, v);   // the height is the average of two rows, so filtering is needed
+    auto i = e.target(); auto p = e.pipe("bars", "vcol"); auto s = e.sampler(D3D11_FILTER_MIN_MAG_MIP_LINEAR, D3D11_TEXTURE_ADDRESS_WRAP);
+    e.frame = [=, &e](Ctx c, float) { e.begin(c, i); e.bind(c, p); e.pc(c, {}); c->VSSetShaderResources(0, 1, t.s.GetAddressOf()); c->VSSetSamplers(0, 1, s.GetAddressOf()); c->DrawInstanced(6, 8, 0, 0); };
+    e.check = [=, &e] { e.grid(i, [](uint32_t k) { return 64 - (k >> 6) <= 8 + (k & 63) / 8 * 6 ? uGREEN : uBLACK; }, "bars with heights from a texture"); };
+}, L10_0});
+T.push_back({3, "geometry_texture", "TEXTURES IN GEOMETRY SHADERS", {}, {}, [](Env& e) {
+    std::vector<uint32_t> v(16); for (int k = 0; k < 16; k++) v[(size_t)k] = rgba(k * 16, 255 - k * 16, 80, k + 1); auto t = picture(e, 4, 4, v); auto i = e.target(); auto p = e.pipe("point", "vcol"); e.geometry(p, "gstex"); p.topo = D3D11_PRIMITIVE_TOPOLOGY_POINTLIST; auto s = e.sampler(D3D11_FILTER_MIN_MAG_MIP_POINT, D3D11_TEXTURE_ADDRESS_WRAP);
+    e.frame = [=, &e](Ctx c, float) { e.begin(c, i); e.bind(c, p); e.pc(c, {}); c->GSSetShaderResources(0, 1, t.s.GetAddressOf()); c->GSSetSamplers(0, 1, s.GetAddressOf()); c->Draw(16, 0); };
+    e.check = [=, &e] { e.grid(i, [=](uint32_t k) { uint32_t x = k & 63, y = k >> 6, n = y / 16 * 4 + x / 16; return x % 16 <= n && y % 16 <= n ? v[n] | 0xff000000u : uBLACK; }, "squares with sizes and colours from a texture"); };
+}, L10_0});
+T.push_back({3, "tessellation_textures", "TEXTURES IN TESSELLATION", {}, {}, [](Env& e) {
+    auto a = picture(e, 2, 1, {rgba(4, 0, 0), rgba(200, 100, 50)}), b = picture(e, 5, 1, {16, 24, 32, 24, 16}); auto i = e.target(); auto p = e.pipe("patch", "vcol"); e.tess(p, "tesstex", "tesstex"); p.topo = D3D11_PRIMITIVE_TOPOLOGY_4_CONTROL_POINT_PATCHLIST; auto s = e.sampler(D3D11_FILTER_MIN_MAG_MIP_POINT, D3D11_TEXTURE_ADDRESS_WRAP); auto q = e.query(D3D11_QUERY_PIPELINE_STATISTICS);
+    e.frame = [=, &e](Ctx c, float) { e.begin(c, i); e.bind(c, p); e.pc(c, {}); c->HSSetShaderResources(0, 1, a.s.GetAddressOf()); c->HSSetSamplers(0, 1, s.GetAddressOf()); c->DSSetShaderResources(0, 1, b.s.GetAddressOf()); c->DSSetSamplers(0, 1, s.GetAddressOf()); c->Begin(q.Get()); c->Draw(4, 0); c->End(q.Get()); };
+    e.check = [=, &e] { auto v = e.px(i); for (int y = 0; y < 64; y++) for (int x = 0; x < 64; x++) { double h = 32 - std::abs(x + .5 - 32) / 2; bool in = 63.5 - y < h; e.close(v[at(x, y)], in ? std::array<int, 4>{200, 100, 50, 255} : std::array<int, 4>{0, 0, 0, 255}, strf("roof at (%d,%d)", x, y).c_str(), 1); } e.eq(e.result<D3D11_QUERY_DATA_PIPELINE_STATISTICS>(q.Get()).CInvocations, 32ull, "triangles, from a factor in a texture"); };
+}});
+T.push_back({3, "resource_min_lod", "LIMITING THE MIP LEVEL", {}, {}, [](Env& e) {
+    const std::array<uint32_t, 4> col{uRED, uGREEN, uBLUE, uWHITE}; std::vector<std::vector<uint32_t>> d; std::vector<D3D11_SUBRESOURCE_DATA> in; for (UINT m = 0; m < 4; m++) d.emplace_back((size_t)(8 >> m) * (8 >> m), col[m]); for (UINT m = 0; m < 4; m++) in.push_back({d[m].data(), (8u >> m) * 4, 0});
+    auto t = e.tex({.w = 8, .h = 8, .mips = 4, .misc = D3D11_RESOURCE_MISC_RESOURCE_CLAMP, .init = in.data()}); auto i = e.target(); auto p = e.pipe("quad", "texlod"); auto s = e.sampler(); const std::array<std::pair<float, float>, 4> k{{{0, 0}, {2, 0}, {1, 3}, {3, 0}}};   // limit, level asked for
+    auto got = std::make_shared<float>(0.f);
+    e.frame = [=, &e](Ctx c, float) { e.begin(c, i); e.bind(c, p); sample(c, t.s.Get(), s); for (size_t n = 0; n < 4; n++) { c->SetResourceMinLOD(t.r.Get(), k[n].first); quad(e, c, rect(n * 16.f, 0, n * 16.f + 16, 64, {k[n].second, 0, 0, 0})); } *got = c->GetResourceMinLOD(t.r.Get()); c->SetResourceMinLOD(t.r.Get(), 0); };
+    e.check = [=, &e] { e.grid(i, [=](uint32_t x) { auto& n = k[(x & 63) / 16]; return col[(size_t)std::max(n.first, n.second)]; }, "mip levels 0, 2, 3, 3"); float g = e.obs(*got); e.expect(g == 3, strf("GetResourceMinLOD returned %g, expected 3", g)); };
+}});
 }
 }

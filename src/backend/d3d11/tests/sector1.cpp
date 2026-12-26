@@ -81,5 +81,62 @@ T.push_back({1, "state_objects", "STATE OBJECTS", {}, {}, [](Env& e) {
         std::lock_guard l(e.dx.lock); Ctx c = e.dx.ctx.Get(); e.bind(c, p); ComPtr<ID3D11RasterizerState> r; c->RSGetState(&r); e.expect(e.obs(r == p.rs), "the bound state is not returned"); c->ClearState(); r.Reset(); c->RSGetState(&r); e.expect(e.obs(!r), "ClearState left a state bound");
     };
 }, L10_0});
+T.push_back({1, "stage_constants", "CONSTANTS IN EVERY SHADER STAGE", {"cb_offsets"}, {}, [](Env& e) {
+    std::vector<float> v(6 * 64, 1.f); for (int k = 0; k < 5; k++) v[(size_t)(k + 1) * 64] = (float)(k + 1) * 40 / 255; auto cb = e.plain(v, D3D11_BIND_CONSTANT_BUFFER);   // a different part for each stage; the first one is a trap
+    auto i = e.target(); auto p = e.pipe("stages", "stages"); e.tess(p, "stages", "stages"); e.geometry(p, "stages"); p.topo = D3D11_PRIMITIVE_TOPOLOGY_4_CONTROL_POINT_PATCHLIST;
+    e.frame = [=, &e](Ctx c, float) {
+        ComPtr<ID3D11DeviceContext1> d; HR(c->QueryInterface(IID_PPV_ARGS(&d))); e.begin(c, i); e.bind(c, p); e.pc(c, {}); const UINT at[5] = {16, 32, 48, 64, 80}, n = 16; auto b = cb.GetAddressOf();
+        d->VSSetConstantBuffers1(1, 1, b, &at[0], &n); d->HSSetConstantBuffers1(1, 1, b, &at[1], &n); d->DSSetConstantBuffers1(1, 1, b, &at[2], &n); d->GSSetConstantBuffers1(1, 1, b, &at[3], &n); d->PSSetConstantBuffers1(1, 1, b, &at[4], &n); c->Draw(4, 0);
+    };
+    e.check = [=, &e] { auto q = e.px(i); for (int k = 0; k < 4096; k++) if ((k & 63) < 32) e.close(q[(size_t)k], {40, 80, 120, 255}, "vertex, hull and domain shader", 1); else e.close(q[(size_t)k], {160, 200, 0, 255}, "geometry and pixel shader", 1); };
+}});
+T.push_back({1, "state_readback", "READING STATE BACK", {}, {}, [](Env& e) {
+    struct Seen { std::vector<std::pair<const char*, bool>> v; }; auto seen = std::make_shared<Seen>(); auto o = e.out(); auto pat = e.cs("pat");
+    auto p = e.pipe("stages", "stages"); e.tess(p, "stages", "stages"); e.geometry(p, "stages"); e.blend(p, [](auto&) {}); e.depthState(p, [](auto&) {}); auto in = e.pipe("vin", "vcol"); e.input(in, "vin", {{"POS", 0, DXGI_FORMAT_R32G32_FLOAT, 0, 0, D3D11_INPUT_PER_VERTEX_DATA, 0}, {"COLOR", 0, DXGI_FORMAT_R8G8B8A8_UNORM, 0, 8, D3D11_INPUT_PER_VERTEX_DATA, 0}, {"OFFSET", 0, DXGI_FORMAT_R32G32_FLOAT, 0, 12, D3D11_INPUT_PER_VERTEX_DATA, 0}});
+    std::array<ComPtr<ID3D11Buffer>, 6> cb; std::array<ComPtr<ID3D11SamplerState>, 6> sm; std::array<Tex, 6> tx; for (size_t k = 0; k < 6; k++) { cb[k] = e.plain(std::vector<uint32_t>(4), D3D11_BIND_CONSTANT_BUFFER); sm[k] = e.sampler(D3D11_FILTER_MIN_MAG_MIP_POINT, D3D11_TEXTURE_ADDRESS_WRAP, [&](auto& d) { d.MinLOD = (float)k; }); tx[k] = e.tex({.w = 4, .h = 4}); }
+    auto vb = e.plain(std::vector<uint32_t>(64), D3D11_BIND_VERTEX_BUFFER), ib = e.plain(std::vector<uint32_t>(64), D3D11_BIND_INDEX_BUFFER), so = e.plain(std::vector<uint32_t>(64), D3D11_BIND_STREAM_OUTPUT); auto rt = e.tex(), z = e.depth(); auto u = e.buf(256), cu = e.buf(256); ComPtr<ID3D11Predicate> pr; D3D11_QUERY_DESC qd{D3D11_QUERY_OCCLUSION_PREDICATE, 0}; HR(e.dev->CreatePredicate(&qd, &pr));
+    e.frame = [=, &e](Ctx c, float t) {
+        auto& v = seen->v; v.clear(); c->ClearState(); e.bind(c, p); c->CSSetShader(pat.Get(), nullptr, 0);
+#define STAGE(S, T, k, shader) { \
+        c->S##SetConstantBuffers(3, 1, cb[k].GetAddressOf()); c->S##SetSamplers(5, 1, sm[k].GetAddressOf()); c->S##SetShaderResources(7, 1, tx[k].s.GetAddressOf()); \
+        ComPtr<T> s; ComPtr<ID3D11Buffer> b; ComPtr<ID3D11SamplerState> m; ComPtr<ID3D11ShaderResourceView> r; c->S##GetShader(&s, nullptr, nullptr); c->S##GetConstantBuffers(3, 1, &b); c->S##GetSamplers(5, 1, &m); c->S##GetShaderResources(7, 1, &r); \
+        v.push_back({#S "GetShader", s == shader}); v.push_back({#S "GetConstantBuffers", b == cb[k]}); v.push_back({#S "GetSamplers", m == sm[k]}); v.push_back({#S "GetShaderResources", r == tx[k].s}); }
+        STAGE(VS, ID3D11VertexShader, 0, p.vs) STAGE(HS, ID3D11HullShader, 1, p.hs) STAGE(DS, ID3D11DomainShader, 2, p.ds) STAGE(GS, ID3D11GeometryShader, 3, p.gs) STAGE(PS, ID3D11PixelShader, 4, p.ps) STAGE(CS, ID3D11ComputeShader, 5, pat)
+#undef STAGE
+        {   UINT keep = ~0u; c->CSSetUnorderedAccessViews(2, 1, cu.u.GetAddressOf(), &keep); ComPtr<ID3D11UnorderedAccessView> x; c->CSGetUnorderedAccessViews(2, 1, &x); v.push_back({"CSGetUnorderedAccessViews", x == cu.u}); }
+        {   UINT st = 20, of = 40; c->IASetInputLayout(in.il.Get()); c->IASetVertexBuffers(2, 1, vb.GetAddressOf(), &st, &of); c->IASetIndexBuffer(ib.Get(), DXGI_FORMAT_R16_UINT, 6); ComPtr<ID3D11InputLayout> l; ComPtr<ID3D11Buffer> a, b; UINT s2 = 0, o2 = 0, o3 = 0; DXGI_FORMAT f{}; D3D11_PRIMITIVE_TOPOLOGY tp{};
+            c->IAGetInputLayout(&l); c->IAGetVertexBuffers(2, 1, &a, &s2, &o2); c->IAGetIndexBuffer(&b, &f, &o3); c->IAGetPrimitiveTopology(&tp); v.push_back({"IAGetInputLayout", l == in.il}); v.push_back({"IAGetVertexBuffers", a == vb && s2 == st && o2 == of}); v.push_back({"IAGetIndexBuffer", b == ib && f == DXGI_FORMAT_R16_UINT && o3 == 6}); v.push_back({"IAGetPrimitiveTopology", tp == p.topo}); }
+        {   UINT keep = ~0u, m = 0, ref = 0; const float bf[4] = {.1f, .2f, .3f, .4f}; float g[4] = {}; c->OMSetRenderTargetsAndUnorderedAccessViews(1, rt.t.GetAddressOf(), z.z.Get(), 1, 1, u.u.GetAddressOf(), &keep); c->OMSetBlendState(p.bs.Get(), bf, 0xabcd1234); c->OMSetDepthStencilState(p.dss.Get(), 77); ComPtr<ID3D11RenderTargetView> r, r2; ComPtr<ID3D11DepthStencilView> d, d2; ComPtr<ID3D11UnorderedAccessView> x; ComPtr<ID3D11BlendState> b; ComPtr<ID3D11DepthStencilState> ds;
+            c->OMGetRenderTargets(1, &r, &d); c->OMGetRenderTargetsAndUnorderedAccessViews(1, &r2, &d2, 1, 1, &x); c->OMGetBlendState(&b, g, &m); c->OMGetDepthStencilState(&ds, &ref); v.push_back({"OMGetRenderTargets", r == rt.t && d == z.z}); v.push_back({"OMGetRenderTargetsAndUnorderedAccessViews", r2 == rt.t && d2 == z.z && x == u.u}); v.push_back({"OMGetBlendState", b == p.bs && !std::memcmp(g, bf, sizeof g) && m == 0xabcd1234}); v.push_back({"OMGetDepthStencilState", ds == p.dss && ref == 77}); }
+        {   const D3D11_VIEWPORT vp[2] = {{1, 2, 3, 4, .25f, .5f}, {5, 6, 7, 8, 0, 1}}; const D3D11_RECT sc[2] = {{1, 2, 3, 4}, {5, 6, 7, 8}}; D3D11_VIEWPORT w[2] = {}; D3D11_RECT s[2] = {}; UINT n = 2, m = 2; c->RSSetViewports(2, vp); c->RSSetScissorRects(2, sc); c->RSGetViewports(&n, w); c->RSGetScissorRects(&m, s); ComPtr<ID3D11RasterizerState> r; c->RSGetState(&r);
+            v.push_back({"RSGetViewports", n == 2 && !std::memcmp(vp, w, sizeof w)}); v.push_back({"RSGetScissorRects", m == 2 && !std::memcmp(sc, s, sizeof s)}); v.push_back({"RSGetState", r == p.rs}); }
+        {   UINT of = 0; c->SOSetTargets(1, so.GetAddressOf(), &of); ComPtr<ID3D11Buffer> b; c->SOGetTargets(1, &b); v.push_back({"SOGetTargets", b == so}); c->SetPredication(pr.Get(), TRUE); ComPtr<ID3D11Predicate> x; BOOL on = FALSE; c->GetPredication(&x, &on); v.push_back({"GetPredication", x == pr && on}); }
+        c->ClearState(); { ComPtr<ID3D11PixelShader> s; c->PSGetShader(&s, nullptr, nullptr); ComPtr<ID3D11RenderTargetView> r; c->OMGetRenderTargets(1, &r, nullptr); UINT n = 0; c->RSGetViewports(&n, nullptr); v.push_back({"ClearState", !s && !r && !n}); }
+        PC k; k.a = shift(t); e.go(c, pat, {o.u.Get()}, {}, 64, 1, 1, k);
+    };
+    e.check = [=, &e] { e.eq(seen->v.size(), (size_t)39, "states read"); for (auto& [what, ok] : seen->v) e.expect(e.obs(ok), std::string(what) + " did not return what was set"); e.grid(o, dx::pat, "work after ClearState"); };
+}});
+T.push_back({1, "discard", "DISCARDING OLD CONTENTS", {}, {}, [](Env& e) {
+    { ComPtr<ID3D11DeviceContext1> probe; if (FAILED(e.dx.ctx.As(&probe))) throw SkipTest("needs ID3D11DeviceContext1"); }
+    auto i = e.target(), whole = e.tex(); auto o = e.buf(16384); auto p = e.pipe("quad", "color"); auto s = e.cs("pat");
+    e.frame = [=, &e](Ctx c, float) {
+        ComPtr<ID3D11DeviceContext1> d; HR(c->QueryInterface(IID_PPV_ARGS(&d))); d->DiscardResource(o.b.Get()); e.go(c, s, {o.u.Get()});
+        e.begin(c, whole, RED); d->DiscardView(whole.t.Get()); e.bind(c, p); quad(e, c, rect(0, 0, 64, 64, BLUE));
+        e.begin(c, i, RED); const D3D11_RECT left{0, 0, 32, 64}; d->DiscardView1(i.t.Get(), &left, 1); quad(e, c, rect(0, 0, 32, 64, GREEN));   // the right half must survive
+    };
+    e.check = [=, &e] { e.grid(o, pat, "buffer written after DiscardResource"); e.grid(whole, [](uint32_t) { return uBLUE; }, "target drawn after DiscardView"); e.grid(i, [](uint32_t k) { return (k & 63) < 32 ? uGREEN : uRED; }, "DiscardView1 of the left half"); };
+}});
+T.push_back({1, "context_state", "SWAPPING THE WHOLE STATE", {}, {}, [](Env& e) {
+    ComPtr<ID3D11Device1> d; ComPtr<ID3D11DeviceContext1> probe; if (FAILED(e.dx.dev.As(&d)) || FAILED(e.dx.ctx.As(&probe))) throw SkipTest("needs ID3D11Device1");
+    ComPtr<ID3DDeviceContextState> other; HR(d->CreateDeviceContextState(0, &e.dx.fl, 1, D3D11_SDK_VERSION, __uuidof(ID3D11Device1), nullptr, &other)); auto i = e.target(); auto p = e.pipe("quad", "color"); auto ok = std::make_shared<std::array<bool, 3>>();
+    e.frame = [=, &e](Ctx c, float) {
+        ComPtr<ID3D11DeviceContext1> x; HR(c->QueryInterface(IID_PPV_ARGS(&x))); auto width = [&] { D3D11_VIEWPORT v{}; UINT n = 1; c->RSGetViewports(&n, &v); return n ? v.Width : 0.f; }; ComPtr<ID3DDeviceContextState> mine;
+        e.begin(c, i); e.bind(c, p); e.pc(c, rect(0, 0, 64, 32, GREEN));
+        x->SwapDeviceContextState(other.Get(), &mine); c->ClearState(); (*ok)[0] = width() == 0; e.viewport(c, 7, 7); x->SwapDeviceContextState(mine.Get(), nullptr);
+        (*ok)[1] = width() == 64; c->Draw(6, 0);                 // needs everything that was set before the swap
+        x->SwapDeviceContextState(other.Get(), nullptr); (*ok)[2] = width() == 7; c->ClearState(); c->OMSetRenderTargets(1, i.t.GetAddressOf(), nullptr); e.viewport(c, 64, 64); e.bind(c, p); quad(e, c, rect(0, 32, 64, 64, BLUE)); c->ClearState(); x->SwapDeviceContextState(mine.Get(), nullptr);
+    };
+    e.check = [=, &e] { const char* m[3] = {"the second state is not empty", "the first state was not restored", "the second state was not kept"}; for (size_t k = 0; k < 3; k++) e.expect(e.obs((*ok)[k]), m[k]); e.grid(i, [](uint32_t k) { return k < 2048 ? uGREEN : uBLUE; }, "one half drawn with each state"); };
+}});
 }
 }

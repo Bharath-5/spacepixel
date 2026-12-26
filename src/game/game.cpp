@@ -223,7 +223,7 @@ void Game::draw(DrawList& d, const Hud& h) const {
     // --- HUD ---
     int n = (int)h.cells.size(), done = 0, cnt[5] = {};
     for (auto c : h.cells) { cnt[c]++; done += c >= 1 && c <= 3; }
-    spr(d, S_RECT, kW / 2.f, 22, kW / 2.f, 24, {.02, .04, .09, .8});
+    spr(d, S_RECT, kW / 2.f, 31, kW / 2.f, 33, {.02, .04, .09, .8});
     float w = (kW - 40.f) / std::max(1, n);
     static const vec4 col[5] = {{.18, .22, .32, 1}, {.2, .85, .4, 1}, {1, .25, .2, 1}, {.85, .65, .2, 1}, {.4, .9, 1, 1}};
     for (int i = 0; i < n; i++) spr(d, S_RECT, 20 + w * (i + .5f), 14, std::max(1.f, w / 2 - .8f), 7, h.cells[i] == 4 ? col[4] * (.6f + .4f * std::sin(T * 10)) : col[h.cells[i]]);
@@ -231,6 +231,7 @@ void Game::draw(DrawList& d, const Hud& h) const {
     std::snprintf(b, sizeof b, "COVERED %d/%d (%d%%)  LEFT %d   PASS %d  FAIL %d  SKIP %d", done, n, n ? done * 100 / n : 0, n - done, cnt[1], cnt[2], cnt[3]);
     drawText(d, 20, 28, 2, h.progress.empty() ? b : h.progress, {.8, .9, 1, 1});
     std::snprintf(b, sizeof b, "FPS %.0f", h.fps); drawText(d, kW - 110, 28, 2, b, {.5, 1, .6, 1});
+    drawText(d, 20, 46, std::clamp((kW - 40) / 6.f / (float)std::max<size_t>(1, h.device.size()), 1.f, 2.f), h.device, {1, .9, .5, 1});   // long names shrink to fit
     spr(d, S_RECT, kW / 2.f, kH - 13.f, kW / 2.f, 14, {.02, .04, .09, .8});
     if (!h.feature.empty()) { drawText(d, 20, kH - 20, 2, "SECTOR " + std::to_string(sector_) + ": " + h.feature + "  " + h.status, {.5, .9, 1, 1}); }
     std::snprintf(b, sizeof b, "SCORE %d  X%d  SHIELD %d%s", score, std::min(1 + combo_ / 8, 8), lives_, h.demo ? "  DEMO" : "");

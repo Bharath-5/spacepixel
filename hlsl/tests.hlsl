@@ -119,6 +119,41 @@ F fac(InputPatch<V4, 3> p) { F f; f.e[0] = f.e[1] = f.e[2] = 4; f.i = 4; return 
 //@ tris.ds
 struct V4 { float4 p : POS; }; struct F { float e[3] : SV_TessFactor; float i : SV_InsideTessFactor; };
 [domain("tri")] void main(F f, float3 b : SV_DomainLocation, const OutputPatch<V4, 3> p, out float4 c : COLOR, out float4 o : SV_Position) { o = p[0].p * b.x + p[1].p * b.y + p[2].p * b.z; c = float4(b, 1); }
+//@ bars.vs
+Texture2D t : register(t0); SamplerState s : register(s0);
+void main(uint id : SV_VertexID, uint n : SV_InstanceID, out float4 c : COLOR, out float4 p : SV_Position) {
+  static const float2 k[6] = {float2(0, 0), float2(1, 0), float2(1, 1), float2(0, 0), float2(1, 1), float2(0, 1)};
+  float h = round(t.SampleLevel(s, float2((n + .5) / 8 + 1, .5), 0).x * 255); float2 q = float2((n + k[id].x) * 8, 64 - k[id].y * h); c = float4(0, 1, 0, 1); p = float4(q.x / 32 - 1, 1 - q.y / 32, 0, 1);
+}
+//@ gstex.gs
+Texture2D t : register(t0); SamplerState s : register(s0); struct O { float4 c : COLOR; float4 p : SV_Position; };
+[maxvertexcount(4)] void main(point float4 v[1] : POINT, inout TriangleStream<O> o) {
+  uint n = (uint)v[0].z; float2 a = float2(n % 4, n / 4); float4 x = t.SampleLevel(s, (a + .5) / 4 + 1, 0); float size = round(x.w * 255); O r; r.c = float4(x.xyz, 1);
+  for (uint k = 0; k < 4; k++) { float2 q = a * 16 + float2(k & 1, k >> 1) * size; r.p = float4(q.x / 32 - 1, 1 - q.y / 32, 0, 1); o.Append(r); }
+}
+//@ tesstex.hs
+Texture2D t : register(t0); SamplerState s : register(s0);
+struct V4 { float4 p : POS; }; struct F { float e[4] : SV_TessFactor; float i[2] : SV_InsideTessFactor; float4 c : TINT; };
+F fac(InputPatch<V4, 4> p) { F f; float n = round(t.SampleLevel(s, float2(1.25, .5), 0).x * 255); f.e[0] = n; f.e[1] = n; f.e[2] = n; f.e[3] = n; f.i[0] = n; f.i[1] = n; f.c = t.SampleLevel(s, float2(1.75, .5), 0); return f; }
+[domain("quad")] [partitioning("integer")] [outputtopology("triangle_cw")] [outputcontrolpoints(4)] [patchconstantfunc("fac")] V4 main(InputPatch<V4, 4> p, uint i : SV_OutputControlPointID) { return p[i]; }
+//@ tesstex.ds
+Texture2D t : register(t0); SamplerState s : register(s0);
+struct V4 { float4 p : POS; }; struct F { float e[4] : SV_TessFactor; float i[2] : SV_InsideTessFactor; float4 c : TINT; };
+[domain("quad")] void main(F f, float2 d : SV_DomainLocation, const OutputPatch<V4, 4> p, out float4 c : COLOR, out float4 o : SV_Position) { float h = round(t.SampleLevel(s, float2((d.x * 4 + .5) / 5 + 1, .5), 0).x * 255); c = f.c; o = float4(lerp(p[0].p.x, p[1].p.x, d.x), d.y * h / 32 - 1, 0, 1); }
+//@ stages.vs
+cbuffer K : register(b1) { float4 k; }; void main(uint id : SV_VertexID, out float4 p : POS, out float4 c : COL) { p = float4((id & 1) * 2. - 1, 1 - (id >> 1) * 2., 0, 1); c = float4(k.x, 0, 0, 0); }
+//@ stages.hs
+cbuffer K : register(b1) { float4 k; }; struct V4 { float4 p : POS; float4 c : COL; }; struct F { float e[4] : SV_TessFactor; float i[2] : SV_InsideTessFactor; float h : HULL; };
+F fac(InputPatch<V4, 4> p) { F f; f.e[0] = 1; f.e[1] = 1; f.e[2] = 1; f.e[3] = 1; f.i[0] = 1; f.i[1] = 1; f.h = k.x; return f; }
+[domain("quad")] [partitioning("integer")] [outputtopology("triangle_cw")] [outputcontrolpoints(4)] [patchconstantfunc("fac")] V4 main(InputPatch<V4, 4> p, uint i : SV_OutputControlPointID) { return p[i]; }
+//@ stages.ds
+cbuffer K : register(b1) { float4 k; }; struct V4 { float4 p : POS; float4 c : COL; }; struct F { float e[4] : SV_TessFactor; float i[2] : SV_InsideTessFactor; float h : HULL; };
+[domain("quad")] void main(F f, float2 d : SV_DomainLocation, const OutputPatch<V4, 4> p, out float4 c : COL, out float4 o : SV_Position) { o = lerp(lerp(p[0].p, p[1].p, d.x), lerp(p[2].p, p[3].p, d.x), d.y); c = float4(p[0].c.x, f.h, k.x, 0); }
+//@ stages.gs
+cbuffer K : register(b1) { float4 k; }; struct O { float4 c : COL; float4 p : SV_Position; };
+[maxvertexcount(3)] void main(triangle O v[3], inout TriangleStream<O> s) { for (uint n = 0; n < 3; n++) { O o; o.c = float4(v[n].c.xyz, k.x); o.p = v[n].p; s.Append(o); } }
+//@ stages.ps
+cbuffer K : register(b1) { float4 k; }; float4 main(float4 c : COL, float4 p : SV_Position) : SV_Target { return p.x < 32 ? float4(c.xyz, 1) : float4(c.w, k.x, 0, 1); }
 //@ psuav.ps
 RWStructuredBuffer<uint> o : register(u1); float4 main(float2 uv : UV, float4 p : SV_Position) : SV_Target { uint i = (uint)p.y * 64 + (uint)p.x; o[i] = pat(i, 0); return V; }
 //@ early.ps

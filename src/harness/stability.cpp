@@ -9,7 +9,7 @@ static constexpr int kSectorTicks = 45 * 60, kWarpTicks = 150, kCheckTicks = 4 *
 
 StabilityRunner::StabilityRunner(const Options& o, Runner::Factory f, Host& h) : opt_(o), host_(h), be_(f(false)), game_(o.seed) {
     res_.device = be_->deviceName(); res_.api = be_->apiName(); res_.validate = o.validate; res_.headless = o.headless; res_.wanted = o.stability * 60;
-    hud_.cells.assign(kCells, 0); hud_.demo = true; hud_.feature = "STABILITY RUN";
+    hud_.cells.assign(kCells, 0); hud_.demo = true; hud_.feature = "STABILITY RUN"; hud_.device = "TESTING " + res_.api + ": " + res_.device;
     sliceLen_ = std::clamp(res_.wanted / 10, 5., 60.);
 }
 int StabilityRunner::run() {

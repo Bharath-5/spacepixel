@@ -38,6 +38,14 @@ T.push_back({2, "indexed_draw", "INDEX BUFFERS AND STRIP CUT", {}, {}, [](Env& e
     e.frame = [=, &e](Ctx c, float) { e.begin(c, i); e.bind(c, p); e.pc(c, {}); vbs(c, vb, of); c->IASetIndexBuffer(i16.Get(), DXGI_FORMAT_R16_UINT, 0); c->DrawIndexed(6, 0, 1); e.bind(c, q); c->IASetIndexBuffer(i32.Get(), DXGI_FORMAT_R32_UINT, 0); c->DrawIndexed(9, 0, 0); };
     e.check = [=, &e] { e.grid(i, [](uint32_t k) { return in(k, 0, 0, 32, 32) ? uRED : in(k, 32, 32, 44, 64) || in(k, 52, 32, 64, 64) ? uGREEN : uBLACK; }, "base vertex and strip cut"); };
 }, L10_0});
+T.push_back({2, "indexed_instancing", "INDEXED INSTANCES", {}, {}, [](Env& e) {
+    auto i = e.target(); auto p = e.pipe("vin", "vcol"); e.input(p, "vin", {{"POS", 0, DXGI_FORMAT_R32G32_FLOAT, 0, 0, D3D11_INPUT_PER_VERTEX_DATA, 0}, {"COLOR", 0, DXGI_FORMAT_R8G8B8A8_UNORM, 0, 8, D3D11_INPUT_PER_VERTEX_DATA, 0}, {"OFFSET", 0, DXGI_FORMAT_R32G32_FLOAT, 1, 0, D3D11_INPUT_PER_INSTANCE_DATA, 2}});
+    e.blend(p, [](auto& d) { auto& t = d.RenderTarget[0]; t.BlendEnable = TRUE; t.DestBlend = D3D11_BLEND_ONE; }); const uint32_t g = rgba(0, 100, 0);   // every offset serves two instances, which add up
+    auto vb = e.plain(std::vector<V>{px(0, 0, uRED), px(64, 0, uRED), px(0, 64, uRED), px(0, 0, g), px(6, 0, g), px(6, 6, g), px(0, 6, g)}, D3D11_BIND_VERTEX_BUFFER), ib = e.plain(std::vector<uint16_t>{7, 8, 10, 11, 12, 10, 12, 13}, D3D11_BIND_INDEX_BUFFER);
+    std::vector<float> o(8, 9.f); for (int k = 0; k < 64; k++) { o.push_back((k & 7) * .25f); o.push_back((k >> 3) * -.25f); } auto of = e.plain(o, D3D11_BIND_VERTEX_BUFFER);
+    e.frame = [=, &e](Ctx c, float t) { e.begin(c, i); e.bind(c, p); PC k; k.x = sway(t, .1f); e.pc(c, k); vbs(c, vb, of); c->IASetIndexBuffer(ib.Get(), DXGI_FORMAT_R16_UINT, 0); c->DrawIndexedInstanced(6, 120, 2, -7, 4); };   // indices 10 to 13 minus 7 are the last four vertices
+    e.check = [=, &e] { e.grid(i, [](uint32_t k) { uint32_t x = k & 63, y = k >> 6; return x % 8 < 6 && y % 8 < 6 && y / 8 * 8 + x / 8 < 60 ? rgba(0, 200, 0) : uBLACK; }, "60 squares drawn twice"); };
+}, L10_0});
 T.push_back({2, "draw_indirect", "INDIRECT DRAWS", {}, {}, [](Env& e) {
     auto i = e.target(); auto p = e.pipe("quad", "color"); auto a = e.plain(std::vector<uint32_t>{0, 0, 0, 0, 6, 1, 0, 0, 3, 1, 3, 0, 0}, D3D11_BIND_VERTEX_BUFFER, D3D11_RESOURCE_MISC_DRAWINDIRECT_ARGS), ib = e.plain(std::vector<uint32_t>{0, 0, 0, 0, 1, 2}, D3D11_BIND_INDEX_BUFFER);
     e.frame = [=, &e](Ctx c, float) { e.begin(c, i); e.bind(c, p); e.pc(c, rect(0, 0, 32, 64, RED)); c->DrawInstancedIndirect(a.Get(), 16); e.pc(c, rect(32, 0, 64, 32, GREEN)); c->IASetIndexBuffer(ib.Get(), DXGI_FORMAT_R32_UINT, 0); c->DrawIndexedInstancedIndirect(a.Get(), 32); };

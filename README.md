@@ -108,16 +108,16 @@ is left out (`-`) if the driver's clock proves wrong at the start. And
 
 | Sector | What it tests | Tests |
 |---|---|---|
-| 1 Launch Bay | Buffers of every kind, constant buffers, mapping, copies, clears, state objects | 14 |
-| 2 Asteroid Belt | Drawing, culling, blending, depth, stencil, multiple targets, multisampling | 23 |
-| 3 Nebula | Samplers, mip levels, arrays, cubes, 3D, compressed textures, formats | 17 |
+| 1 Launch Bay | Buffers of every kind, constant buffers, mapping, copies, clears, state objects, reading state back | 18 |
+| 2 Asteroid Belt | Drawing, culling, blending, depth, stencil, multiple targets, multisampling | 24 |
+| 3 Nebula | Samplers, mip levels, arrays, cubes, 3D, compressed textures, formats, textures in every shader stage | 21 |
 | 4 Warp Gate | Compute, atomics, maths accuracy, geometry and tessellation shaders, stream output, pixel shader writes | 24 |
-| 5 Ion Storm | Queries, predication, deferred contexts, fences, conservative rasterization, tiled resources | 9 |
+| 5 Ion Storm | Queries, predication, deferred contexts, fences, conservative rasterization, tiled resources, sharing between devices | 11 |
 | 6 Mothership | 3D scenes checked by a CPU ray caster, and the window's back buffer | 5 |
 | 7 Event Horizon | Drawing, textures, depth and 3D within the limits of feature level 9 | 19 |
 
 You need Windows 10 or newer. The highest feature level of your GPU is used; `--feature-level` picks a lower one, from
-`9_1` to `11_1`. Tests that need more are skipped: 9_1 runs 16, 10_0 up to 61, and 11_1 all of them. Below 11_0 the game is
+`9_1` to `11_1`. Tests that need more are skipped: 9_1 runs 16, 10_0 up to 65, and 11_1 all of them. Below 11_0 the game is
 drawn in a simpler way, and there is no stability mode.
 
 `--device warp` uses Microsoft's software renderer instead of a GPU. That happens by itself if no graphics driver is installed. `--validate` turns on the Direct3D debug layer, which is the optional Windows feature "Graphics Tools".
@@ -468,6 +468,7 @@ Direct3D 11 on Linux, with Wine 11.23 and Mesa 26.3.3 on Intel HD 530. All of th
 | `stream_output_vs` | both | Triangles captured from a vertex shader, without a geometry shader, are lost |
 | `stream_output` | Wine | `DrawAuto` is not implemented. The capture itself is correct |
 | `timestamps` | Wine | The time of compute work is not measured |
+| `resource_min_lod` | both | `SetResourceMinLOD` has no effect |
 
 ## Tests that have never run
 None of the drivers tried so far (Intel HD 530, lavapipe, NVIDIA RTX 3050) supports what these need. They compile, but expect that some may need a
@@ -486,7 +487,7 @@ issue with the `summary.txt`.
 CPU threads stay busy for ever, so the run stops there. Use `--skip float_atomics` or a newer PoCL; 7.2 is fine.
 
 Wine cannot run these Direct3D 11 tests, but they pass on Windows with WARP, except as noted above: `append_consume`, `uav_counter`,
-`counter_*`, `bit_reverse`, `doubles`, `conservative_raster` and `tiled_resources`.
+`counter_*`, `bit_reverse`, `doubles`, `conservative_raster`, `tiled_resources`, `tile_copies` and `shared_texture`.
 
 OpenCL tests that have never run: `non_uniform_groups`, `pipes` and `device_queue`. Everything else has passed on Mesa
 (Intel HD 530) or PoCL, except `subgroup_ballot`, which has passed on Mesa.
@@ -516,6 +517,9 @@ For OpenCL, compared with the headers of 2026.05.29:
 | Vendor extensions | 2 of 49 |
 
 Not included: sharing memory directly with Vulkan or other APIs, and tensors.
+
+Direct3D 11 has no list of extensions to compare with. Not included: video, performance counters, dynamic shader linkage,
+protected content, and the newer variants of functions that are tested in their older form.
 
 ---
 

@@ -18,7 +18,7 @@ Runner::Runner(const Options& o, Factory f, Host& h) : opt_(o), make_(std::move(
     if (order_.empty()) throw std::runtime_error("no test matches (see --list)");
     res_.device = be_->deviceName(); res_.api = be_->apiName(); res_.cov = be_->coverage();
     res_.validate = o.validate; res_.headless = o.headless; res_.seed = o.seed;
-    hud_.cells.assign(order_.size(), 0); hud_.demo = o.demo;
+    hud_.cells.assign(order_.size(), 0); hud_.demo = o.demo; hud_.device = "TESTING " + res_.api + ": " + res_.device;
 }
 int Runner::list() {
     for (size_t i = 0; i < order_.size(); i++) { auto& t = res_.rec[i].info; auto s = skipReason(order_[i], t.id); std::printf("%d  %-24s %-38s %s\n", t.sector, t.id.c_str(), t.name.c_str(), s.empty() ? "supported" : ("SKIP: " + s).c_str()); }
