@@ -35,7 +35,7 @@ add_custom_command(OUTPUT ${GEN}/features_gen.inc
   DEPENDS ${VK_XML} ${CMAKE_SOURCE_DIR}/tools/gen_features.py VERBATIM)
 
 # API-neutral code: deliberately has no Vulkan include path or library.
-add_library(core STATIC src/game/game.cpp src/harness/harness.cpp src/harness/runner.cpp src/harness/stability.cpp src/harness/stress_pool.cpp src/harness/bench.cpp src/harness/compare.cpp src/platform.cpp)
+add_library(core STATIC src/game/game.cpp src/harness/harness.cpp src/harness/runner.cpp src/harness/stability.cpp src/harness/stress_pool.cpp src/harness/bench.cpp src/harness/compare.cpp src/platform.cpp src/options.cpp src/gui/plan.cpp)
 target_include_directories(core PUBLIC src)
 target_link_libraries(core PUBLIC glm::glm Threads::Threads)
 
@@ -89,9 +89,12 @@ if(WIN32)
   add_executable(d3d11_memory_growth repro/d3d11_memory_growth.cpp)
   target_link_libraries(d3d11_memory_growth PRIVATE d3d11 dxgi)
 endif()
+add_library(gui STATIC src/gui/gui.cpp src/gui/child.cpp)
+target_link_libraries(gui PRIVATE core spacepixel_imgui)
 add_executable(spacepixel src/main.cpp ${VKSRC} ${GEN}/shaders_gen.cpp ${GEN}/features_gen.inc)
 target_include_directories(spacepixel PRIVATE src ${GEN})
-target_link_libraries(spacepixel PRIVATE core SDL3::SDL3 volk::volk ${CMAKE_DL_LIBS} opencl_backend)
+target_link_libraries(spacepixel PRIVATE core SDL3::SDL3 volk::volk ${CMAKE_DL_LIBS} opencl_backend gui)
+add_custom_command(TARGET spacepixel POST_BUILD COMMAND ${CMAKE_COMMAND} -E copy_if_different ${imgui_SOURCE_DIR}/LICENSE.txt $<TARGET_FILE_DIR:spacepixel>/LICENSE-imgui.txt)   # its licence must come with the program
 if(WIN32)
   target_link_libraries(spacepixel PRIVATE d3d11_backend d3d12_backend d3d11 dxgi dxguid)
 endif()
@@ -106,6 +109,9 @@ if(BUILD_TESTING)
   add_executable(runner_test tests/runner_test.cpp)
   target_link_libraries(runner_test PRIVATE core)
   add_test(NAME runner COMMAND runner_test)
+  add_executable(gui_test tests/gui_test.cpp)
+  target_link_libraries(gui_test PRIVATE gui core SDL3::SDL3)
+  add_test(NAME gui COMMAND gui_test)
   # Every feature on the software driver, one CTest entry per sector. solid_rect is a known lavapipe bug.
   file(STRINGS src/game/sectors.h SECTOR_ROWS REGEX "SectorInfo{\"")
   string(REGEX MATCHALL "SectorInfo{\"" SECTOR_ROWS "${SECTOR_ROWS}")

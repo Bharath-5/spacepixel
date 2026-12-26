@@ -1,6 +1,8 @@
 #include "platform.h"
 #include <algorithm>
 #include <atomic>
+#include <cerrno>
+#include <thread>
 #include <cstdio>
 #include <cstdlib>
 static std::function<void(const std::string&)> crashFn; static std::atomic<bool> crashed{false};
@@ -43,6 +45,12 @@ void shortPause() {
     LARGE_INTEGER d; d.QuadPart = -1000; if (t.h && SetWaitableTimer(t.h, &d, 0, nullptr, nullptr, FALSE)) WaitForSingleObject(t.h, 20); else SwitchToThread();
 }
 uint64_t cpuClock() { LARGE_INTEGER t; QueryPerformanceCounter(&t); return (uint64_t)t.QuadPart; }
+std::string programPath() {
+    std::wstring w(32768, 0); w.resize(GetModuleFileNameW(nullptr, w.data(), (DWORD)w.size())); std::string s((size_t)WideCharToMultiByte(CP_UTF8, 0, w.data(), (int)w.size(), nullptr, 0, nullptr, nullptr), 0);
+    WideCharToMultiByte(CP_UTF8, 0, w.data(), (int)w.size(), s.data(), (int)s.size(), nullptr, nullptr); return s;
+}
+void onInputClosed(std::function<void()> f) { std::thread([f] { char b; DWORD n; while (ReadFile(GetStdHandle(STD_INPUT_HANDLE), &b, 1, &n, nullptr) && n) {} f(); }).detach(); }   // not with stdio, whose locks could block the exit
+void leaveOwnConsole() { DWORD ids[2]; if (GetConsoleProcessList(ids, 2) == 1) FreeConsole(); }
 #else
 #include <csignal>
 #include <cstring>
@@ -72,4 +80,7 @@ void onCrash(std::function<void(const std::string&)> f) {
 }
 void shortPause() { timespec t{0, 50000}; nanosleep(&t, nullptr); }
 uint64_t cpuClock() { timespec t{}; clock_gettime(CLOCK_MONOTONIC, &t); return t.tv_sec * 1000000000ull + t.tv_nsec; }
+std::string programPath() { char b[4096]; ssize_t n = readlink("/proc/self/exe", b, sizeof b); return n > 0 ? std::string(b, (size_t)n) : ""; }
+void onInputClosed(std::function<void()> f) { std::thread([f] { char b; ssize_t n; while ((n = read(0, &b, 1)) > 0 || (n < 0 && errno == EINTR)) {} f(); }).detach(); }
+void leaveOwnConsole() {}
 #endif

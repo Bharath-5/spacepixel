@@ -12,6 +12,7 @@ struct Options {
     bool demo = false, headless = false, validate = false, list = false, nogame = false, vsync = false;
     bool disrupt = false;                        // --disrupt: change the window all the time, and replace the device between sectors
     bool bench = false;                          // --bench
+    bool devices = false, stopOnEof = false;     // --devices; --stop-on-eof: end the run when the standard input closes, for the GUI
     int fillMemory = 0;                          // --fill-memory: percent of the free GPU memory
     double benchSeconds = 1, tolerance = .1;     // measuring time per benchmark; how much slower than the baseline is a regression
     bool cpuFallback = false;                                    // set by a backend that only draws: without a GPU, a CPU driver will do
@@ -28,6 +29,8 @@ struct Coverage { std::vector<std::string> covered, uncoveredFeatures, uncovered
 struct DeviceLost : std::runtime_error { using runtime_error::runtime_error; };
 // The GPU never finished. The backend abandons its objects, since waiting for them could block forever.
 struct DeviceHung : DeviceLost { using DeviceLost::DeviceLost; };
+// No device fits --device. devices: one line each, starting with the index.
+struct NoDevice : std::runtime_error { std::vector<std::string> devices; NoDevice(const std::string& m, std::vector<std::string> d) : runtime_error(m), devices(std::move(d)) {} };
 // Thrown by beginTest when support is only discovered during setup; reported as SKIPPED.
 struct SkipTest : std::runtime_error { using runtime_error::runtime_error; };
 

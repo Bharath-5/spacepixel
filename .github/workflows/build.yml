@@ -26,7 +26,7 @@ jobs:
           echo "VULKAN_SDK=$RUNNER_TEMP/$SDK/x86_64" >> "$GITHUB_ENV"
       - run: cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Release -DSPACEPIXEL_FETCH_DEPS=ON -DCMAKE_C_COMPILER=gcc-14 -DCMAKE_CXX_COMPILER=g++-14 ${{ matrix.flags }}
       - run: cmake --build build
-      - run: cd build && ./runner_test
+      - run: cd build && ./runner_test && ./gui_test
       - name: OpenCL tests on PoCL
         if: matrix.arch == 'x64'
         run: |   # failed tests (code 1) are allowed, because the packaged PoCL is old; crashes, hangs and failures to start are not
@@ -64,7 +64,7 @@ jobs:
           if ($code) { echo "::error title=build::$(($log | Select-String 'error( \w+)?:|error:' | Select-Object -Unique -First 12 | ForEach-Object { "$_".Trim() }) -join '%0A')" }
           exit $code
       - if: matrix.arch != 'arm64'
-        run: cd build; .\Release\runner_test.exe
+        run: cd build; .\Release\runner_test.exe; if ($LASTEXITCODE) { exit 1 }; .\Release\gui_test.exe; if ($LASTEXITCODE) { exit 1 }; .\Release\spacepixel.exe --devices --api d3d12
       - name: Direct3D 11 tests on WARP
         if: matrix.arch != 'arm64'
         run: |   # Microsoft's software renderer: no GPU or graphics driver is involved
@@ -136,6 +136,8 @@ jobs:
             build/Release/vk_float_controls2.exe
             build/Release/vk_sliced_3d_view.exe
             build/Release/runner_test.exe
+            build/Release/gui_test.exe
+            build/Release/LICENSE-imgui.txt
             README.md
       - uses: actions/upload-artifact@v4   # apart from the program, so that nobody takes them for the results of their own GPU
         if: ${{ !cancelled() && matrix.arch != 'arm64' }}
@@ -152,7 +154,7 @@ jobs:
     steps:
       - uses: actions/download-artifact@v4
         with: { name: "spacepixel-windows-${{ matrix.arch }}", path: bin }
-      - run: .\bin\build\Release\runner_test.exe
+      - run: .\bin\build\Release\runner_test.exe; if ($LASTEXITCODE) { exit 1 }; .\bin\build\Release\gui_test.exe
       - name: Direct3D 11 tests on WARP
         if: matrix.arch == 'arm64'   # the others did this above
         run: |   # Microsoft's software renderer: no GPU or graphics driver is involved

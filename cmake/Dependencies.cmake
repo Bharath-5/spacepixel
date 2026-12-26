@@ -18,8 +18,12 @@ if(NOT SDL3_FOUND)
   set(SDL_SHARED OFF CACHE BOOL "" FORCE)
   set(SDL_STATIC ON CACHE BOOL "" FORCE)
   set(SDL_TEST_LIBRARY OFF CACHE BOOL "" FORCE)
-  foreach(X AUDIO CAMERA GPU RENDER JOYSTICK HAPTIC HIDAPI SENSOR DIALOG TRAY)   # only video and input are used
+  foreach(X AUDIO CAMERA GPU JOYSTICK HAPTIC HIDAPI SENSOR DIALOG TRAY)   # not used
     set(SDL_${X} OFF CACHE BOOL "" FORCE)
+  endforeach()
+  set(SDL_RENDER ON CACHE BOOL "" FORCE)
+  foreach(X D3D D3D11 D3D12 VULKAN)   # the GUI draws on the CPU, so that it does not depend on the driver being tested
+    set(SDL_RENDER_${X} OFF CACHE BOOL "" FORCE)
   endforeach()
   FetchContent_Declare(SDL3 URL https://github.com/libsdl-org/SDL/releases/download/release-3.4.22/SDL3-3.4.22.tar.gz DOWNLOAD_EXTRACT_TIMESTAMP ON EXCLUDE_FROM_ALL)
   FetchContent_MakeAvailable(SDL3)
@@ -74,3 +78,11 @@ else()
   FetchContent_MakeAvailable(opencl_headers)
   target_include_directories(spacepixel_cl_headers INTERFACE ${opencl_headers_SOURCE_DIR})
 endif()
+
+# The GUI. Always downloaded, because packages of it differ in which files they contain.
+FetchContent_Declare(imgui URL https://github.com/ocornut/imgui/archive/refs/tags/v1.93.1.tar.gz URL_HASH SHA256=ab054563b427b32d3096a1bd975813d355aaabecfeb537f13cfda9d1dedfe2af DOWNLOAD_EXTRACT_TIMESTAMP ON EXCLUDE_FROM_ALL SOURCE_SUBDIR none)
+FetchContent_MakeAvailable(imgui)
+add_library(spacepixel_imgui STATIC ${imgui_SOURCE_DIR}/imgui.cpp ${imgui_SOURCE_DIR}/imgui_draw.cpp ${imgui_SOURCE_DIR}/imgui_tables.cpp ${imgui_SOURCE_DIR}/imgui_widgets.cpp
+  ${imgui_SOURCE_DIR}/misc/cpp/imgui_stdlib.cpp ${imgui_SOURCE_DIR}/backends/imgui_impl_sdl3.cpp ${imgui_SOURCE_DIR}/backends/imgui_impl_sdlrenderer3.cpp)
+target_include_directories(spacepixel_imgui SYSTEM PUBLIC ${imgui_SOURCE_DIR} ${imgui_SOURCE_DIR}/backends ${imgui_SOURCE_DIR}/misc/cpp)
+target_link_libraries(spacepixel_imgui PUBLIC SDL3::SDL3)

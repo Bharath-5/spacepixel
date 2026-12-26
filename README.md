@@ -1,17 +1,19 @@
 # SpacePixel
 
-**A space shooter that tests your GPU.** Every target you shoot is a Vulkan, OpenCL or Direct3D 11 feature being checked live
+**A space shooter that tests your GPU.** Every target you shoot is a Vulkan, OpenCL or Direct3D feature being checked live
 on your graphics card. Play it yourself, let it play itself, or use it to stress a GPU for as long as you like.
 
 ![Gameplay](docs/images/gameplay.gif)
 
-- 263 Vulkan tests in 12 sectors, from basic buffers to ray tracing, mesh shaders, matrix maths and full 3D scenes
-- 88 OpenCL tests in 6 sectors, from buffers and images to shared memory, SPIR-V kernels and subgroups
-- 111 Direct3D 11 tests in 7 sectors, for feature levels 9_1 to 11_1, from buffers and blending to tessellation, command lists and 3D scenes (Windows)
+- 275 Vulkan tests in 12 sectors, from basic buffers to ray tracing, mesh shaders, matrix maths and full 3D scenes
+- 94 OpenCL tests in 6 sectors, from buffers and images to shared memory, SPIR-V kernels and subgroups
+- 122 Direct3D 11 tests in 7 sectors, for feature levels 9_1 to 11_1, from buffers and blending to tessellation, command lists and 3D scenes (Windows)
+- 127 Direct3D 12 tests in 9 sectors, up to ray tracing, mesh shaders and work graphs (Windows)
 - Vendor extensions from AMD, NVIDIA, Intel, Arm and Mesa, tested when your GPU offers them
 - Each result is read back from the GPU and compared with the expected value. "It didn't crash" is not a pass
 - Pass, fail and skip counts, with average FPS and GPU time for each feature
 - A stability mode that loads the GPU from several threads and checks every result
+- A window to choose everything in, and a command line for scripts
 
 **Contents:** [User guide](#user-guide) · [Build](#build) · [Developer guide](#developer-guide)
 
@@ -20,9 +22,20 @@ on your graphics card. Play it yourself, let it play itself, or use it to stress
 # User guide
 
 ## Quick start
-[Build it](#build) first, then:
+[Build it](#build) first, then double-click the program, or start it without options. A window opens in which you choose what to do,
+the API, the GPU, the tests and everything else, and which shows the results:
+
+![The window](docs/images/gui.png)
+
+- Point at a setting to see what it does. Settings that make no sense for the current choice are greyed out.
+- Each run is a separate process. If the driver crashes or hangs, the window survives and tells you.
+- **Stop** ends a run and writes the report. **Stop at once**, on the second click, is for a driver that hangs.
+- The window is drawn by the CPU, so it does not depend on the driver being tested.
+- The line above **Start** is the same run as a command, to copy into a terminal or a script.
+
+The command line does the same without the window:
 ```
-spacepixel                   # play
+spacepixel --play            # play
 spacepixel --demo            # it plays itself, prints a summary and exits
 spacepixel --stability 5     # stress the GPU for 5 minutes
 spacepixel --api opencl      # the same game, testing OpenCL (works with the options above)
@@ -221,6 +234,7 @@ write `junit.xml` for CI tools.
 | `--compare OLD NEW` | Compare two results folders, for example of two driver versions |
 | `--feature-level L` | Direct3D 11 only: `9_1`, `9_2`, `9_3`, `10_0`, `10_1`, `11_0` or `11_1` |
 | `--list` | List the tests and what your GPU supports |
+| `--devices` | List the devices of the chosen `--api` |
 | `--sector N`, `--test ID` | Run one sector or one test |
 | `--skip ID,ID` | Leave tests out, for example if your driver hangs in one |
 | `--window-ticks N` | Time per feature in 1/60 s (default 120) |
@@ -428,6 +442,9 @@ T.push_back({4, "my_test", "MY FEATURE", {"doubles"}, {}, [](Env& e) {
 
 **A sector:** add a row to `sectors.h` and a `tests/*.cpp` file with `SUITE(N) { ... }` (`OCL_SUITE` for OpenCL, `DX_SUITE` for Direct3D 11, `D12_SUITE` for Direct3D 12).
 
+**An option:** add it to `src/options.cpp`, which also holds the rules about what works together, and to `src/gui/plan.*` and `src/gui/gui.cpp`, so that
+it can be chosen in the window. `gui_test` checks that every combination the window allows is accepted.
+
 **A stress job:** add it to the backend's `stress.cpp`; the threads are shared code in `src/harness/stress_pool`. In Vulkan,
 submit through `vk.submit`, which locks the queue.
 
@@ -598,4 +615,4 @@ Direct3D 12, not included yet: sharing between programs, and video.
 ---
 
 # License
-[MIT](LICENSE)
+[MIT](LICENSE). The window uses [Dear ImGui](https://github.com/ocornut/imgui), also under the MIT licence; its text comes with the program as `LICENSE-imgui.txt`.

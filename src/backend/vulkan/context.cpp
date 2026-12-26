@@ -66,16 +66,16 @@ Vk::Vk(const Options& o, void* win, const Tests& tests) {
         d.pfnUserCallback = onMessage; d.pUserData = static_cast<VkHandles*>(this); VK(vkCreateDebugUtilsMessengerEXT(inst, &d, nullptr, &dbg));
     }
     uint32_t n = 0; vkEnumeratePhysicalDevices(inst, &n, nullptr); std::vector<VkPhysicalDevice> pds(n); vkEnumeratePhysicalDevices(inst, &n, pds.data());
-    int pick = -1, best = 0; std::string names;         // without --device, a discrete GPU wins over an integrated one
+    int pick = -1, best = 0; std::string names; std::vector<std::string> list;         // without --device, a discrete GPU wins over an integrated one
     for (uint32_t i = 0; i < n; i++) {
-        VkPhysicalDeviceProperties p; vkGetPhysicalDeviceProperties(pds[i], &p); names += strf("\n  %u: %s", i, p.deviceName);
+        VkPhysicalDeviceProperties p; vkGetPhysicalDeviceProperties(pds[i], &p); list.push_back(strf("%u: %s", i, p.deviceName)); names += "\n  " + list.back();
         bool cpu = p.deviceType == VK_PHYSICAL_DEVICE_TYPE_CPU, m;
         if (o.device.empty()) m = !cpu || o.cpuFallback; else if (o.device == "lavapipe") m = cpu; else if (o.device == "intel") m = p.vendorID == 0x8086; else if (o.device.find_first_not_of("0123456789") == std::string::npos) m = o.device == std::to_string(i);
         else { auto low = [](std::string x) { for (auto& c : x) c = (char)std::tolower((unsigned char)c); return x; }; m = low(p.deviceName).find(low(o.device)) != std::string::npos; }
         int rank = o.device.empty() ? (p.deviceType == VK_PHYSICAL_DEVICE_TYPE_DISCRETE_GPU ? 5 : p.deviceType == VK_PHYSICAL_DEVICE_TYPE_INTEGRATED_GPU ? 4 : p.deviceType == VK_PHYSICAL_DEVICE_TYPE_VIRTUAL_GPU ? 3 : cpu ? 1 : 2) : 1;
         if (m && rank > best) { pick = (int)i; best = rank; }
     }
-    if (pick < 0) throw std::runtime_error("no matching Vulkan device" + (o.device.empty() ? std::string() : " for --device " + o.device) + "; available:" + (names.empty() ? " none" : names));
+    if (pick < 0 || o.devices) throw NoDevice("no matching Vulkan device" + (o.device.empty() ? std::string() : " for --device " + o.device) + "; available:" + (names.empty() ? " none" : names), list);
     pd = pds[pick]; vkGetPhysicalDeviceProperties(pd, &props); vkGetPhysicalDeviceMemoryProperties(pd, &mem);
     if (props.apiVersion < VK_API_VERSION_1_3) throw std::runtime_error("the renderer needs a Vulkan 1.3 device");
     if (win && !SDL_Vulkan_CreateSurface((SDL_Window*)win, inst, nullptr, &surf)) throw std::runtime_error(std::string("surface: ") + SDL_GetError());

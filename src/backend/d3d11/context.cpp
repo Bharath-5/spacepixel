@@ -24,12 +24,13 @@ Dx::Dx(const Options& o) : opt(o) {
     if (!warp) {
         std::vector<ComPtr<IDXGIAdapter1>> all; ComPtr<IDXGIAdapter1> a;
         for (UINT i = 0; factory->EnumAdapters1(i, a.ReleaseAndGetAddressOf()) == S_OK; i++) { DXGI_ADAPTER_DESC1 d; HR(a->GetDesc1(&d)); if (!(d.Flags & DXGI_ADAPTER_FLAG_SOFTWARE)) all.push_back(a); }
-        bool index = !want.empty() && want.size() < 4 && std::all_of(want.begin(), want.end(), [](unsigned char c) { return std::isdigit(c); }); std::string names;
+        bool index = !want.empty() && want.size() < 4 && std::all_of(want.begin(), want.end(), [](unsigned char c) { return std::isdigit(c); }); std::string names; std::vector<std::string> list;
         for (size_t i = 0; i < all.size(); i++) {
-            DXGI_ADAPTER_DESC1 d; HR(all[i]->GetDesc1(&d)); auto n = narrow(d.Description); names += strf(" [%zu] %s", i, n.c_str());
+            DXGI_ADAPTER_DESC1 d; HR(all[i]->GetDesc1(&d)); auto n = narrow(d.Description); names += strf(" [%zu] %s", i, n.c_str()); list.push_back(strf("%zu: %s", i, n.c_str()));
             bool match = want.empty() || (index ? (size_t)std::stoi(want) == i : lower(n).find(want) != std::string::npos);
             if (match && (!adapter || d.DedicatedVideoMemory > desc.DedicatedVideoMemory)) { adapter = all[i]; desc = d; }
         }
+        if (o.devices) { list.push_back("warp: Microsoft's software renderer"); throw NoDevice("", list); }
         if (all.empty() && want.empty()) { warp = true; std::printf("NOTE: no GPU driver found, using WARP, Microsoft's software renderer\n"); }
         else if (!adapter) throw std::runtime_error(all.empty() ? "no Direct3D 11 GPU found; --device warp uses Microsoft's software renderer" : "no GPU matches --device " + o.device + "; available:" + names);
     }
