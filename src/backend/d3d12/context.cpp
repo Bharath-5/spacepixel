@@ -97,6 +97,7 @@ std::string Dx::missing(const std::string& n) const {
     if (n == "atomic64_shared") return need(feature<Options9>((D3D12_FEATURE)37).shared64, "64-bit atomics on groupshared memory");
     if (n == "atomic64_buffer") return need(feature<Options11>((D3D12_FEATURE)40).heap64, "64-bit atomics on buffers in a descriptor heap");
     if (n == "texture_ops") return need(feature<Options14>((D3D12_FEATURE)43).textureOps, "advanced texture operations");
+    if (n == "work_graphs") return need(feature<Options21>((D3D12_FEATURE)53).a >= 10, "work graphs");
     if (n == "start_values") return need(feature<Options21>((D3D12_FEATURE)53).startValues, "start vertex and instance in shaders");
     throw std::logic_error("unknown need " + n);
 }

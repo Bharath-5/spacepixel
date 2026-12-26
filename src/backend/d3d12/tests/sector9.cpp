@@ -104,5 +104,16 @@ T.push_back({9, "shared_with_d3d11", "SHARED WITH DIRECT3D 11", {}, {}, [](Env& 
         c4->ClearRenderTargetView(rt.Get(), GREEN.data()); HR12(c4->Signal(f11.Get(), 2)); c4->Flush(); HR12(e.dx.queue->Wait(fence.Get(), 2)); e.grid(i, [](uint32_t) { return uGREEN; }, "drawn by Direct3D 11, seen by Direct3D 12");
     };
 }});
+T.push_back({9, "work_graph", "WORK GRAPH", {"sm:6.8", "work_graphs"}, {}, [](Env& e) {   // 64 records from the CPU, each split into eight by the first node, each of those filled in by the second
+    auto o = e.out(); auto s = e.set({.uav = {o}}); auto code = e.dx.code("graph.lib"); D3D12_DXIL_LIBRARY_DESC lib{{code.data(), code.size()}, 0, nullptr}; D3D12_GLOBAL_ROOT_SIGNATURE rs{e.dx.root.Get()}; const GraphDesc g{L"graph", 1, 0, nullptr, 0, nullptr};
+    const D3D12_STATE_SUBOBJECT sub[3] = {{D3D12_STATE_SUBOBJECT_TYPE_DXIL_LIBRARY, &lib}, {D3D12_STATE_SUBOBJECT_TYPE_GLOBAL_ROOT_SIGNATURE, &rs}, {kWorkGraph, &g}}; D3D12_STATE_OBJECT_DESC od{kExecutable, 3, sub}; ComPtr<ID3D12StateObject> so; HR12(as<ID3D12Device5>(e.dev)->CreateStateObject(&od, IID_PPV_ARGS(&so)));
+    SetProgramDesc set; newer<ProgramIds>(so.Get())->GetProgramIdentifier(&set.graph.id, L"graph"); auto info = newer<GraphInfo>(so.Get()); GraphMemory need{}; info->GetWorkGraphMemoryRequirements(info->GetWorkGraphIndex(L"graph"), &need);
+    Buf mem; if (need.max) { mem = e.buf((UINT)need.max); set.graph.memory = {mem.va(), need.max}; } std::vector<uint32_t> records(64); for (uint32_t k = 0; k < 64; k++) records[k] = k * 64;
+    e.frame = [=, &e](Cmd& c, float) {
+        (void)so; if (mem.r) c.to(mem, kUavState); c.to(o, kUavState); e.heaps(c); c->SetComputeRootSignature(e.dx.root.Get()); c->SetComputeRootDescriptorTable(1, s.v); auto l = newer<List10>(c.c); l->SetProgram(&set);
+        DispatchGraphDesc d; d.input.count = 64; d.input.records = records.data(); d.input.stride = 4; l->DispatchGraph(&d);
+    };
+    e.check = [=, &e] { e.grid(o, pat, "values written by the second node"); };
+}});
 }
 }

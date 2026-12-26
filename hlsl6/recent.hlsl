@@ -18,3 +18,9 @@ float4 main() : SV_Target { return float4(1, 1, 1, 1); }
 void main(uint id : SV_VertexID, out float4 p : SV_Position) { p = float4(id == 1 ? 3 : -1, id == 2 ? 3 : -1, 0, 1); }
 //@ coarse.ps 6_4
 float4 main(float4 p : SV_Position) : SV_Target { return float4(p.xy * 2, 0, 255) / 255; }
+//@ graph.lib 6_8
+struct Rec { uint at; }; RWStructuredBuffer<uint> o : register(u0);
+[Shader("node")][NodeIsProgramEntry][NodeLaunch("broadcasting")][NodeDispatchGrid(1, 1, 1)][numthreads(8, 1, 1)]   // each record becomes eight, which the GPU itself passes on to the next node
+void split(DispatchNodeInputRecord<Rec> r, uint i : SV_GroupThreadID, [MaxRecords(8)] NodeOutput<Rec> fill) { ThreadNodeOutputRecords<Rec> n = fill.GetThreadNodeOutputRecords(1); n.Get().at = r.Get().at + i * 8; n.OutputComplete(); }
+[Shader("node")][NodeLaunch("broadcasting")][NodeDispatchGrid(1, 1, 1)][numthreads(8, 1, 1)]
+void fill(DispatchNodeInputRecord<Rec> r, uint i : SV_GroupThreadID) { uint k = r.Get().at + i; o[k] = pat(k, 0); }
