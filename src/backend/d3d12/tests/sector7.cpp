@@ -9,6 +9,22 @@ uint32_t bytes(const std::function<uint32_t(int)>& f) { uint32_t r = 0; for (int
 ComPtr<ID3D12RootSignature> root(Env& e, std::initializer_list<D3D12_ROOT_PARAMETER> p, D3D12_ROOT_SIGNATURE_FLAGS f = D3D12_ROOT_SIGNATURE_FLAG_NONE) { return e.dx.rootSignature({(UINT)p.size(), p.begin(), 0, nullptr, f}); }
 D3D12_ROOT_PARAMETER constants() { D3D12_ROOT_PARAMETER p{}; p.ParameterType = D3D12_ROOT_PARAMETER_TYPE_32BIT_CONSTANTS; p.Constants = {0, 0, sizeof(PC) / 4}; return p; }
 std::vector<Res> eight(Env& e) { std::vector<Res> v; for (uint32_t k = 0; k < 8; k++) { auto p = pattern(); for (auto& x : p) x += k; v.push_back(e.bufv(p)); } return v; }
+// One triangle whose corners have w = 1, 2 and 3. mode 0 shows the weights, 1 the attribute of a corner (a different one in each third of the picture), 4 the weighted sum.
+using Corners = std::array<std::array<double, 2>, 3>;
+constexpr Corners kInside{{{-.9, -.8}, {.1, .9}, {.8, -.7}}}, kBeyond{{{-1, -1}, {-1, 7}, {7, -1}}};
+void bary(Env& e, Corners k, uint32_t mode, const char* what) {
+    auto i = e.target(); auto p = e.gfx(Gp("bary", "bary")); PC c0; for (int n = 0; n < 4; n++) c0.p[n] = (float)k[(size_t)n / 2][(size_t)n % 2]; c0.v[0] = (float)k[2][0]; c0.v[1] = (float)k[2][1];
+    e.frame = [=, &e](Cmd& c, float) { e.begin(c, i); e.bind(c, p); for (uint32_t n = 0; n < (mode == 1 ? 3u : 1u); n++) { PC q = c0; q.a = mode + n; if (mode == 1) { D3D12_RECT r{(LONG)n * 22, 0, (LONG)n * 22 + 22, 64}; c->RSSetScissorRects(1, &r); } e.pc(c, q); c->DrawInstanced(3, 1, 0, 0); } };
+    e.check = [=, &e] {
+        auto v = e.px(i); auto cross = [](std::array<double, 2> a, std::array<double, 2> b, double x, double y) { return (b[0] - a[0]) * (y - a[1]) - (b[1] - a[1]) * (x - a[0]); }; auto attr = [](int n, int ch) { return (n == ch ? .5 : 0) + (ch + 1) * .1 * n; };
+        for (int q = 0; q < 4096; q++) {
+            double x = ((q & 63) + .5) / 32 - 1, y = 1 - ((q >> 6) + .5) / 32, l[3], s = 0, area = cross(k[0], k[1], k[2][0], k[2][1]); bool edge = false, in = true;
+            for (int n = 0; n < 3; n++) { l[n] = cross(k[(size_t)(n + 1) % 3], k[(size_t)(n + 2) % 3], x, y) / area; edge |= std::abs(l[n]) < .02; in &= l[n] > 0; } if (edge) continue;
+            std::array<int, 4> w{0, 0, 0, 255}; if (in) { for (int n = 0; n < 3; n++) s += l[n] /= n + 1; for (int ch = 0; ch < 3; ch++) { double z = mode == 0 ? l[ch] / s : mode == 1 ? attr((q & 63) / 22, ch) : (attr(0, ch) * l[0] + attr(1, ch) * l[1] + attr(2, ch) * l[2]) / s; w[(size_t)ch] = (int)std::lround(std::clamp(z, 0., 1.) * 255); } }
+            e.close(v[(size_t)q], w, strf("%s at (%d,%d)", what, q & 63, q >> 6).c_str(), 2);
+        }
+    };
+}
 uint32_t fromEight(uint32_t i) { return pat(i) + (i & 7); }
 }
 D12_SUITE(7) {
@@ -56,12 +72,9 @@ T.push_back({7, "texture_offset", "TEXTURE OFFSETS FROM VARIABLES", {"sm:6.7", "
     auto t = e.tex({.flags = kNone}, pattern().data()); auto o = e.out(); auto s = e.set({.srv = {t}, .uav = {o}, .smp = {Env::smp(D3D12_FILTER_MIN_MAG_MIP_POINT, D3D12_TEXTURE_ADDRESS_MODE_WRAP)}}); auto p = e.cs("texture_offset"); e.frame = [=, &e](Cmd& c, float) { c.to(t, kSrvState); c.to(o, kUavState); e.go(c, p, s, 8, 8); };
     e.check = [=, &e] { e.grid(o, [](uint32_t i) { uint32_t x = i & 63, y = i >> 6; return pat(((y + (x & 3)) & 63) << 6 | ((x + (y & 7) - 4) & 63)); }, "shifted texels"); };
 }});
-T.push_back({7, "barycentrics", "BARYCENTRIC COORDINATES", {"sm:6.1", "barycentrics"}, {}, [](Env& e) {
-    auto i = e.target(); auto p = e.gfx(Gp("bary", "bary")); e.frame = [=, &e](Cmd& c, float) { e.begin(c, i); e.bind(c, p); e.pc(c, {}); c->DrawInstanced(3, 1, 0, 0); };
-    e.check = [=, &e] {   // perspective-correct weights of a triangle whose corners have w = 1, 2 and 3
-        auto v = e.px(i); for (int k = 0; k < 4096; k++) { double x = ((k & 63) + .5) / 64, y = 1 - ((k >> 6) + .5) / 64, a = (1 - x / 3 - y / 3), b = x / 3 / 2, c = y / 3 / 3, s = a + b + c; e.close(v[(size_t)k], {(int)std::lround(std::min(1., 3 * b / s) * 255), (int)std::lround(std::min(1., 3 * c / s) * 255), 0, 255}, strf("pixel (%d,%d)", k & 63, k >> 6).c_str(), 1); }
-    };
-}});
+T.push_back({7, "barycentrics", "BARYCENTRIC COORDINATES", {"sm:6.1", "barycentrics"}, {}, [](Env& e) { bary(e, kInside, 0, "weights of the corners"); }});
+T.push_back({7, "vertex_attributes", "ATTRIBUTES OF EACH CORNER", {"sm:6.1", "barycentrics"}, {}, [](Env& e) { bary(e, kInside, 1, "corner values"); }});
+T.push_back({7, "barycentrics_clipped", "BARYCENTRICS OF A CLIPPED TRIANGLE", {"sm:6.1", "barycentrics"}, {}, [](Env& e) { bary(e, kBeyond, 4, "values blended by hand"); }});
 T.push_back({7, "start_values", "START VERTEX AND INSTANCE", {"sm:6.8", "start_values"}, {}, [](Env& e) {
     auto i = e.target(); auto p = e.gfx(Gp("start6", "start6")); e.frame = [=, &e](Cmd& c, float) { e.begin(c, i); e.bind(c, p); e.pc(c, {}); c->DrawInstanced(3, 1, 30, 5); };
     e.check = [=, &e] { e.grid(i, [](uint32_t) { return rgba(30, 5, 0); }, "start vertex and start instance"); };

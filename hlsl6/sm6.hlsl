@@ -110,10 +110,16 @@ void main(uint id : SV_VertexID, out float4 p : SV_Position) { p = float4(id == 
 //@ quads.ps 6_0
 float4 main(float4 p : SV_Position) : SV_Target { uint2 q = (uint2)p.xy; return float4(QuadReadAcrossX(q.x), QuadReadAcrossY(q.y), QuadReadAcrossDiagonal(q.x + q.y), 255) / 255; }
 //@ bary.vs 6_1
-void main(uint id : SV_VertexID, out float2 uv : UV, out nointerpolation float2 each : EACH, out float4 p : SV_Position) { uv = float2(id == 1 ? 3 : 0, id == 2 ? 3 : 0); each = uv; float w = 1 + id; p = float4(uv * 2 - 1, 0, 1) * w; }
+void main(uint id : SV_VertexID, out nointerpolation float3 each : EACH, out float4 p : SV_Position) {   // corners in P and V, with w = 1, 2 and 3
+  float2 k[3] = {P.xy, P.zw, V.xy}; float w = 1 + id; each = float3(id == 0, id == 1, id == 2) * .5 + float3(.1, .2, .3) * id; p = float4(k[id], 0, 1) * w;
+}
 //@ bary.ps 6_1
-float4 main(float2 uv : UV, nointerpolation float2 each : EACH, float3 b : SV_Barycentrics) : SV_Target {
-  float2 v = GetAttributeAtVertex(each, 0) * b.x + GetAttributeAtVertex(each, 1) * b.y + GetAttributeAtVertex(each, 2) * b.z; bool ok = all(abs(v - uv) < .002) && abs(b.x + b.y + b.z - 1) < .001; return ok ? float4(v, 0, 1) : float4(0, 0, 1, 1);
+float4 main(nointerpolation float3 each : EACH, float3 b : SV_Barycentrics) : SV_Target {
+  if (A == 0) return float4(b, 1);
+  if (A == 1) return float4(GetAttributeAtVertex(each, 0), 1);
+  if (A == 2) return float4(GetAttributeAtVertex(each, 1), 1);
+  if (A == 3) return float4(GetAttributeAtVertex(each, 2), 1);
+  return float4(GetAttributeAtVertex(each, 0) * b.x + GetAttributeAtVertex(each, 1) * b.y + GetAttributeAtVertex(each, 2) * b.z, 1);
 }
 //@ start6.vs 6_8
 void main(uint id : SV_VertexID, int v : SV_StartVertexLocation, uint n : SV_StartInstanceLocation, out float4 c : COLOR, out float4 p : SV_Position) { c = float4(v, n, id == 99, 255) / 255; p = float4(id == 1 ? 3 : -1, id == 2 ? 3 : -1, 0, 1); }

@@ -90,8 +90,9 @@ jobs:
             if (!$code) { return }
             $script:bad++; echo "::error title=$name exited with ${code}::$(($log | Select-String '\] FAIL|FAILED|^error|STOPPED' | ForEach-Object { "$_".Trim() }) -join '%0A')"
           }
-          Check d3d12 --headless --tests-only --window-ticks 2
-          Check d3d12-window --disrupt --tests-only --window-ticks 20
+          $old = 'wave_lanes,wave_arithmetic,wave_prefix,int64'   # faults of the old WARP of Windows Server 2022, see README; newer ones run below
+          Check d3d12 --headless --tests-only --window-ticks 2 --allow-fail $old
+          Check d3d12-window --disrupt --tests-only --window-ticks 20 --allow-fail $old
           Check d3d12-stability --headless --stability 0.2 --fill-memory 5
           Check d3d12-bench --bench --bench-seconds 0.3
           exit $script:bad
@@ -135,15 +136,21 @@ jobs:
       - uses: actions/upload-artifact@v4   # apart from the program, so that nobody takes them for the results of their own GPU
         if: ${{ !cancelled() && matrix.arch != 'arm64' }}
         with: { name: "github-warp-results-${{ matrix.arch }}", path: results }
-  windows-arm64-run:   # the arm64 program is built on x64 above; this runs it on an Arm machine
+  windows-run:   # runs the finished programs on newer versions of Windows, and the arm64 one on an Arm machine
     needs: windows
     if: ${{ !cancelled() }}
-    runs-on: windows-11-arm
+    strategy:
+      fail-fast: false
+      matrix:
+        include: [{ arch: arm64, runner: windows-11-arm }, { arch: x64, runner: windows-2025 }, { arch: x86, runner: windows-2025 }]
+    runs-on: ${{ matrix.runner }}
+    name: windows-${{ matrix.arch }}-run
     steps:
       - uses: actions/download-artifact@v4
-        with: { name: spacepixel-windows-arm64, path: bin }
+        with: { name: "spacepixel-windows-${{ matrix.arch }}", path: bin }
       - run: .\bin\build\Release\runner_test.exe
       - name: Direct3D 11 tests on WARP
+        if: matrix.arch == 'arm64'   # the others did this above
         run: |   # Microsoft's software renderer: no GPU or graphics driver is involved
           $script:bad = 0
           function Check($name) {   # the rest is the program's options; failures become notes that anyone can read on the run's page
@@ -178,4 +185,4 @@ jobs:
         env: { EXE: ./bin/build/Release/spacepixel.exe }
       - uses: actions/upload-artifact@v4
         if: ${{ !cancelled() }}
-        with: { name: github-warp-results-arm64, path: results }
+        with: { name: "github-warp-results-${{ matrix.arch }}-new", path: results }

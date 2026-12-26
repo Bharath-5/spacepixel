@@ -134,7 +134,7 @@ drawn in a simpler way, and there is no stability mode.
 | 4 Warp Gate | Compute, atomics, maths accuracy, geometry and tessellation shaders, stream output, pixel shader writes | 19 |
 | 5 Ion Storm | Compute and copy queues, recording on several threads, queries, render passes, saved pipelines, residency, reserved resources | 16 |
 | 6 Mothership | 3D scenes checked by a CPU ray caster, and the window's back buffers | 5 |
-| 7 Event Horizon | Shader model 6: wave and quad operations, 64 and 16-bit types, 64-bit atomics, descriptors picked by index, barycentrics | 20 |
+| 7 Event Horizon | Shader model 6: wave and quad operations, 64 and 16-bit types, 64-bit atomics, descriptors picked by index, barycentrics | 22 |
 
 You need Windows 10 or newer and a GPU with feature level 11_0. `--device warp`, `--validate`, `--stability`, `--fill-memory` and `--bench` work as
 with Direct3D 11. Ray tracing and mesh shaders are not tested yet.
@@ -524,7 +524,8 @@ Direct3D 12 on the same computer, with vkd3d-proton 3.2 and with Wine's own impl
 New Direct3D 12 memory is not always zero: on WARP, a program can get back pieces it used before. Microsoft only says "almost always", so this is
 not a fault, and the tests write zeros themselves.
 
-No translation layer here offers what `atomic64_shared` and `barycentrics` need, so these two have not run on this computer.
+The WARP of Windows Server 2022 fails four tests that the WARP of Windows 11 passes: `wave_lanes`, `wave_arithmetic` and `wave_prefix` lose the
+device, and `int64` gives wrong results. No translation layer here offers what `atomic64_shared` and the tests of barycentrics need.
 
 ## Tests that have never run
 None of the drivers tried so far (Intel HD 530, lavapipe, NVIDIA RTX 3050) supports what these need. They compile, but expect that some may need a
