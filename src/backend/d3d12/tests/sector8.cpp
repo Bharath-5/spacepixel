@@ -3,7 +3,6 @@
 namespace d12 {
 namespace {
 // --- mesh shaders ---
-template <D3D12_PIPELINE_STATE_SUBOBJECT_TYPE T, class V> struct alignas(void*) Part { D3D12_PIPELINE_STATE_SUBOBJECT_TYPE t = T; V v{}; };
 Pso meshPipe(Env& e, const std::string& ms, const std::string& ps, const std::string& as = "") {
     struct {
         Part<D3D12_PIPELINE_STATE_SUBOBJECT_TYPE_ROOT_SIGNATURE, ID3D12RootSignature*> root; Part<D3D12_PIPELINE_STATE_SUBOBJECT_TYPE_AS, D3D12_SHADER_BYTECODE> as; Part<D3D12_PIPELINE_STATE_SUBOBJECT_TYPE_MS, D3D12_SHADER_BYTECODE> ms; Part<D3D12_PIPELINE_STATE_SUBOBJECT_TYPE_PS, D3D12_SHADER_BYTECODE> ps;

@@ -43,7 +43,7 @@ struct Dx {
     std::string missing(const std::string& need) const;          // empty if the device has it
     template <class T> T feature(D3D12_FEATURE f) const { T t{}; if (FAILED(dev->CheckFeatureSupport(f, &t, sizeof t))) t = T{}; return t; }
     std::vector<uint8_t> code(const std::string& name, const std::string& top = "");   // compiled once, then cached; top: extra first lines, never cached
-    ComPtr<ID3D12RootSignature> rootSignature(const D3D12_ROOT_SIGNATURE_DESC&) const;
+    ComPtr<ID3D12RootSignature> rootSignature(const D3D12_ROOT_SIGNATURE_DESC&) const, rootSignature(const D3D12_VERSIONED_ROOT_SIGNATURE_DESC&) const;
     uint64_t submit(ID3D12CommandList*);                         // on the direct queue; returns the fence value to wait for
     uint64_t signal();
     bool done(uint64_t v) const { return fence_->GetCompletedValue() >= v; }

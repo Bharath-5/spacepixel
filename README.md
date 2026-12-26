@@ -136,6 +136,7 @@ drawn in a simpler way, and there is no stability mode.
 | 6 Mothership | 3D scenes checked by a CPU ray caster, and the window's back buffers | 5 |
 | 7 Event Horizon | Shader model 6: wave and quad operations, 64 and 16-bit types, 64-bit atomics, descriptors picked by index, barycentrics | 22 |
 | 8 Deep Field | Mesh and amplification shaders; ray queries, ray tracing pipelines, building, updating and compacting acceleration structures | 9 |
+| 9 Dry Dock | Newer additions: enhanced barriers, sampler feedback, view instancing, GPU upload heaps, variable rate shading, root signature 1.1, dynamic depth bias and strip cut | 10 |
 
 You need Windows 10 or newer and a GPU with feature level 11_0. `--device warp`, `--validate`, `--stability`, `--fill-memory` and `--bench` work as
 with Direct3D 11.
@@ -590,7 +591,7 @@ Not included: sharing memory directly with Vulkan or other APIs, and tensors.
 Direct3D 11 has no list of extensions to compare with. Not included: video, performance counters, dynamic shader linkage,
 protected content, and the newer variants of functions that are tested in their older form.
 
-Direct3D 12, not included yet: sampler feedback, variable rate shading, enhanced barriers, work graphs,
+Direct3D 12, not included yet: work graphs,
 sharing between devices or programs, and video.
 
 ---

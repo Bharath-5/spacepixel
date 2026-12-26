@@ -55,10 +55,14 @@ Dx::Dx(const Options& o) : opt(o) {
     root = rootSignature({3, p, 0, nullptr, D3D12_ROOT_SIGNATURE_FLAG_ALLOW_INPUT_ASSEMBLER_INPUT_LAYOUT | D3D12_ROOT_SIGNATURE_FLAG_ALLOW_STREAM_OUTPUT});
     LARGE_INTEGER u{}; if (SUCCEEDED(adapter->CheckInterfaceSupport(__uuidof(IDXGIDevice), &u))) driver = strf("%u.%u.%u.%u", HIWORD(u.HighPart), LOWORD(u.HighPart), HIWORD(u.LowPart), LOWORD(u.LowPart));
 }
-ComPtr<ID3D12RootSignature> Dx::rootSignature(const D3D12_ROOT_SIGNATURE_DESC& d) const {
-    ComPtr<ID3DBlob> b, e; HRESULT r = entry<PFN_D3D12_SERIALIZE_ROOT_SIGNATURE>("D3D12SerializeRootSignature")(&d, D3D_ROOT_SIGNATURE_VERSION_1, &b, &e);
-    if (FAILED(r)) throw std::runtime_error("root signature: " + (e ? std::string((const char*)e->GetBufferPointer(), strnlen((const char*)e->GetBufferPointer(), e->GetBufferSize())) : strf("0x%08lx", (unsigned long)r)));
+static ComPtr<ID3D12RootSignature> makeRoot(ID3D12Device* dev, HRESULT r, ID3DBlob* b, ID3DBlob* e) {    if (FAILED(r)) throw std::runtime_error("root signature: " + (e ? std::string((const char*)e->GetBufferPointer(), strnlen((const char*)e->GetBufferPointer(), e->GetBufferSize())) : strf("0x%08lx", (unsigned long)r)));
     ComPtr<ID3D12RootSignature> s; HR12(dev->CreateRootSignature(0, b->GetBufferPointer(), b->GetBufferSize(), IID_PPV_ARGS(&s))); return s;
+}
+ComPtr<ID3D12RootSignature> Dx::rootSignature(const D3D12_ROOT_SIGNATURE_DESC& d) const {
+    ComPtr<ID3DBlob> b, e; HRESULT r = entry<PFN_D3D12_SERIALIZE_ROOT_SIGNATURE>("D3D12SerializeRootSignature")(&d, D3D_ROOT_SIGNATURE_VERSION_1, &b, &e); return makeRoot(dev.Get(), r, b.Get(), e.Get());
+}
+ComPtr<ID3D12RootSignature> Dx::rootSignature(const D3D12_VERSIONED_ROOT_SIGNATURE_DESC& d) const {
+    ComPtr<ID3DBlob> b, e; HRESULT r = entry<PFN_D3D12_SERIALIZE_VERSIONED_ROOT_SIGNATURE>("D3D12SerializeVersionedRootSignature")(&d, &b, &e); return makeRoot(dev.Get(), r, b.Get(), e.Get());
 }
 std::string Dx::missing(const std::string& n) const {
     auto need = [&](bool ok, const char* what) { return ok ? std::string() : std::string("needs ") + what; }; auto o = feature<D3D12_FEATURE_DATA_D3D12_OPTIONS>(D3D12_FEATURE_D3D12_OPTIONS);
@@ -75,6 +79,15 @@ std::string Dx::missing(const std::string& n) const {
     if (n.starts_with("binding:")) return need(o.ResourceBindingTier >= n[8] - '0', ("resource binding tier " + n.substr(8)).c_str());
     if (n.starts_with("rays:")) return need(feature<D3D12_FEATURE_DATA_D3D12_OPTIONS5>(D3D12_FEATURE_D3D12_OPTIONS5).RaytracingTier >= std::stoi(n.substr(5)), n == "rays:10" ? "ray tracing" : "ray tracing tier 1.1");
     if (n == "mesh") return need(feature<D3D12_FEATURE_DATA_D3D12_OPTIONS7>(D3D12_FEATURE_D3D12_OPTIONS7).MeshShaderTier >= D3D12_MESH_SHADER_TIER_1, "mesh shaders");
+    if (n == "enhanced") return need(feature<D3D12_FEATURE_DATA_D3D12_OPTIONS12>(D3D12_FEATURE_D3D12_OPTIONS12).EnhancedBarriersSupported, "enhanced barriers");
+    if (n == "root11") { D3D12_FEATURE_DATA_ROOT_SIGNATURE r{D3D_ROOT_SIGNATURE_VERSION_1_1}; return need(SUCCEEDED(dev->CheckFeatureSupport(D3D12_FEATURE_ROOT_SIGNATURE, &r, sizeof r)) && r.HighestVersion >= D3D_ROOT_SIGNATURE_VERSION_1_1, "root signature 1.1"); }
+    if (n == "gpu_upload") return need(feature<D3D12_FEATURE_DATA_D3D12_OPTIONS16>(D3D12_FEATURE_D3D12_OPTIONS16).GPUUploadHeapSupported, "GPU upload heaps (resizable BAR)");
+    if (n == "dynamic_bias") return need(feature<D3D12_FEATURE_DATA_D3D12_OPTIONS16>(D3D12_FEATURE_D3D12_OPTIONS16).DynamicDepthBiasSupported, "dynamic depth bias");
+    if (n == "strip_cut") return need(feature<D3D12_FEATURE_DATA_D3D12_OPTIONS15>(D3D12_FEATURE_D3D12_OPTIONS15).DynamicIndexBufferStripCutSupported, "a dynamic strip cut value");
+    if (n == "two_stencil_refs") return need(feature<D3D12_FEATURE_DATA_D3D12_OPTIONS14>(D3D12_FEATURE_D3D12_OPTIONS14).IndependentFrontAndBackStencilRefMaskSupported, "separate stencil values for front and back");
+    if (n == "view_instancing") return need(feature<D3D12_FEATURE_DATA_D3D12_OPTIONS3>(D3D12_FEATURE_D3D12_OPTIONS3).ViewInstancingTier >= D3D12_VIEW_INSTANCING_TIER_1, "view instancing");
+    if (n == "feedback") return need(feature<D3D12_FEATURE_DATA_D3D12_OPTIONS7>(D3D12_FEATURE_D3D12_OPTIONS7).SamplerFeedbackTier >= D3D12_SAMPLER_FEEDBACK_TIER_0_9, "sampler feedback");
+    if (n.starts_with("vrs:")) return need(feature<D3D12_FEATURE_DATA_D3D12_OPTIONS6>(D3D12_FEATURE_D3D12_OPTIONS6).VariableShadingRateTier >= n[4] - '0', ("variable rate shading tier " + n.substr(4)).c_str());
     if (n == "wave") return need(o1.WaveOps, "wave operations");
     if (n == "int64") return need(o1.Int64ShaderOps, "64-bit integers in shaders");
     if (n == "native16") return need(feature<D3D12_FEATURE_DATA_D3D12_OPTIONS4>(D3D12_FEATURE_D3D12_OPTIONS4).Native16BitShaderOpsSupported, "16-bit types in shaders");

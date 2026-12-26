@@ -12,6 +12,8 @@ constexpr uint32_t uRED = rgba(255, 0, 0), uGREEN = rgba(0, 255, 0), uBLUE = rgb
 inline PC rect(float x0, float y0, float x1, float y1, C4 c = {1, 1, 0, 0}, float z = 0, float dx = 0) { PC p; float r[4] = {x0, y0, x1, y1}; std::memcpy(p.p, r, 16); std::memcpy(p.v, c.data(), 16); p.y = z; p.x = dx; return p; }
 inline void quad(Env& e, Cmd& c, const PC& p, UINT inst = 1) { e.pc(c, p); c->DrawInstanced(6, inst, 0, 0); }
 inline PC args(uint32_t a, uint32_t u = 0) { PC p; p.a = a; p.u[0] = u; return p; }
+// One piece of a pipeline state stream.
+template <D3D12_PIPELINE_STATE_SUBOBJECT_TYPE T, class V> struct alignas(void*) Part { D3D12_PIPELINE_STATE_SUBOBJECT_TYPE t = T; V v{}; };
 // The most common test: one compute shader, 4096 results.
 inline void simple(Env& e, const char* shader, const std::function<uint32_t(uint32_t)>& want, const char* what, UINT x = 64, UINT y = 1) { auto o = e.out(); auto s = e.cs(shader); auto t = e.set({.uav = {o}}); e.frame = [=, &e](Cmd& c, float) { c.to(o, kUavState); e.go(c, s, t, x, y); }; e.check = [=, &e] { e.grid(o, want, what); }; }
 }
