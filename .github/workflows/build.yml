@@ -78,11 +78,22 @@ jobs:
           Check stability --headless --stability 0.2 --fill-memory 5
           ./build/Release/d3d11_memory_growth.exe "basic render" 4 2>&1 | Tee-Object -Variable log; if ($LASTEXITCODE) { $script:bad++; echo "::error title=reproducer::$($log -join '%0A')" } else { echo "::notice title=reproducer::$($log -join '%0A')" }
           Check bench --bench --bench-seconds 0.3
-          function Check12($name) { Check $name --api d3d12 @args }   # the later --api wins
-          Check12 d3d12 --headless --tests-only --window-ticks 2
-          Check12 d3d12-window --disrupt --tests-only --window-ticks 20
-          Check12 d3d12-stability --headless --stability 0.2 --fill-memory 5
-          Check12 d3d12-bench --bench --bench-seconds 0.3
+          exit $script:bad
+        env: { EXE: ./build/Release/spacepixel.exe }
+      - name: Direct3D 12 tests on WARP   # a step of its own, because GitHub shows only ten notes per step
+        if: ${{ !cancelled() && matrix.arch != 'arm64' }}
+        run: |
+          $script:bad = 0
+          function Check($name) {   # the rest is the program's options; failures become notes that anyone can read on the run's page
+            & $env:EXE --api d3d12 --device warp @args --out results/$name | Tee-Object -Variable log; $code = $LASTEXITCODE
+            echo "::notice title=${name}::$(($log | Select-String '^PASS|\] SKIPPED|^RESULT|^ Overall|/s +\d.*%' | ForEach-Object { "$_".Trim() -replace '%', '%25' }) -join '%0A')"
+            if (!$code) { return }
+            $script:bad++; echo "::error title=$name exited with ${code}::$(($log | Select-String '\] FAIL|FAILED|^error|STOPPED' | ForEach-Object { "$_".Trim() }) -join '%0A')"
+          }
+          Check d3d12 --headless --tests-only --window-ticks 2
+          Check d3d12-window --disrupt --tests-only --window-ticks 20
+          Check d3d12-stability --headless --stability 0.2 --fill-memory 5
+          Check d3d12-bench --bench --bench-seconds 0.3
           exit $script:bad
         env: { EXE: ./build/Release/spacepixel.exe }
       - name: Vulkan tests on lavapipe   # Mesa's CPU driver: finds faults that only appear with Microsoft's compiler
@@ -147,11 +158,22 @@ jobs:
           Check disrupt-stability --disrupt --stability 0.2
           Check stability --headless --stability 0.2 --fill-memory 5
           Check bench --bench --bench-seconds 0.3
-          function Check12($name) { Check $name --api d3d12 @args }   # the later --api wins
-          Check12 d3d12 --headless --tests-only --window-ticks 2
-          Check12 d3d12-window --disrupt --tests-only --window-ticks 20
-          Check12 d3d12-stability --headless --stability 0.2 --fill-memory 5
-          Check12 d3d12-bench --bench --bench-seconds 0.3
+          exit $script:bad
+        env: { EXE: ./bin/build/Release/spacepixel.exe }
+      - name: Direct3D 12 tests on WARP   # a step of its own, because GitHub shows only ten notes per step
+        if: ${{ !cancelled() }}
+        run: |
+          $script:bad = 0
+          function Check($name) {   # the rest is the program's options; failures become notes that anyone can read on the run's page
+            & $env:EXE --api d3d12 --device warp @args --out results/$name | Tee-Object -Variable log; $code = $LASTEXITCODE
+            echo "::notice title=${name}::$(($log | Select-String '^PASS|\] SKIPPED|^RESULT|^ Overall|/s +\d.*%' | ForEach-Object { "$_".Trim() -replace '%', '%25' }) -join '%0A')"
+            if (!$code) { return }
+            $script:bad++; echo "::error title=$name exited with ${code}::$(($log | Select-String '\] FAIL|FAILED|^error|STOPPED' | ForEach-Object { "$_".Trim() }) -join '%0A')"
+          }
+          Check d3d12 --headless --tests-only --window-ticks 2
+          Check d3d12-window --disrupt --tests-only --window-ticks 20
+          Check d3d12-stability --headless --stability 0.2 --fill-memory 5
+          Check d3d12-bench --bench --bench-seconds 0.3
           exit $script:bad
         env: { EXE: ./bin/build/Release/spacepixel.exe }
       - uses: actions/upload-artifact@v4
