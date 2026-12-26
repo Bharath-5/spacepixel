@@ -75,7 +75,7 @@ public:
     std::string deviceName() const override { return strf("%s [driver %s%s]", dx.name.c_str(), dx.driver.empty() ? "unknown" : dx.driver.c_str(), dx.wine ? (", " + (dx.layer == "wine" ? "" : dx.layer + " ") + "on Wine").c_str() : ""); }
     std::string deviceTag() const override { return std::string("d3d12-") + (dx.warp && !dx.wine ? "warp" : dx.desc.VendorId == 0x8086 ? "intel" : dx.desc.VendorId == 0x1002 ? "amd" : dx.desc.VendorId == 0x10DE ? "nvidia" : "gpu"); }
     std::string apiName() const override { return "Direct3D 12, feature level " + dx.levelName(); }
-    Driver driver() const override { return {dx.wine ? dx.layer : dx.warp ? "warp" : "", dx.driver}; }
+    Driver driver() const override { return {dx.wine ? dx.layer : dx.warp ? "warp" : dx.desc.VendorId == 0x8086 ? "intel-windows" : "", dx.driver}; }
     bool uncapped() const override { return !screen || screen->uncapped(); }
     const std::vector<TestInfo>& tests() const override { return infos; }
     std::string skipReason(int i) override { for (auto& n : defs[(size_t)i].need) if (auto m = dx.missing(n); !m.empty()) return m; return ""; }

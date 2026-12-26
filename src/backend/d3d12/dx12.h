@@ -38,7 +38,7 @@ struct Dx {
     D3D_FEATURE_LEVEL fl{}; DXGI_ADAPTER_DESC1 desc{}; std::string name, driver, layer; int sm = 0x51; bool warp = false, wine = false;   // sm: highest shader model, 0x66 for 6.6
    
     std::atomic<bool> hung{false};                               // nothing may be waited for any more, only abandoned
-    explicit Dx(const Options&);
+    explicit Dx(const Options&); ~Dx();
     std::string levelName() const { return strf("%d_%d", fl >> 12, fl >> 8 & 15); }
     std::string missing(const std::string& need) const;          // empty if the device has it
     template <class T> T feature(D3D12_FEATURE f) const { T t{}; if (FAILED(dev->CheckFeatureSupport(f, &t, sizeof t))) t = T{}; return t; }

@@ -1,5 +1,6 @@
 #include "gui/quick_run.h"
 #include "gui/child.h"
+#include "gui/plan.h"
 #include "harness/harness.h"
 #include "harness/quick.h"
 #include <SDL3/SDL.h>
@@ -50,11 +51,12 @@ int runQuick(const Options& o, const std::function<bool()>& stop, bool tell, dou
     std::vector<Device> all;
     for (size_t i = 0; i < std::size(kApis) && !stop(); i++) {
         if (o.apiGiven && o.api != kApis[i].id) continue;
-        auto e = run({"--devices", "--api", kApis[i].id}, ""); size_t found = 0;
+        auto e = run({"--devices", "--api", kApis[i].id}, ""); size_t found = 0; std::vector<std::string> lines;
         for (auto& l : e.lines) {
             auto c = l.find(": "); std::string id = l.substr(0, c); if (c == l.npos || (id != "warp" && (id.empty() || id.find_first_not_of("0123456789") != l.npos))) continue;
-            Device d{i, id, l.substr(c + 2)}; if (wanted(d, lower(o.device))) { found++; all.push_back(d); }
+            lines.push_back(l);
         }
+        for (size_t k = 0; k < lines.size(); k++) { auto c = lines[k].find(": "); Device d{i, lines[k].substr(0, c), lines[k].substr(c + 2)}; if (wanted(d, lower(o.device))) { found++; d.id = deviceChoice(lines, k); all.push_back(d); } }
         if (found) continue;
         QuickPart p; p.api = kApis[i].name;
         if (e.code == 0) p.state = QuickState::Missing, p.text = o.device.empty() ? "no GPU driver found" : "no device matches " + o.device; else judge(p, e);

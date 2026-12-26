@@ -25,4 +25,6 @@ struct Plan {
     std::string problem() const;                                 // why this cannot be started; empty if it can
     std::vector<std::string> args() const;
 };
+// What --device should say for one of the lines of --devices. The numbers can change from one process to the next, so its name if that fits no other device.
+std::string deviceChoice(const std::vector<std::string>& lines, size_t i);
 std::string commandLine(const std::string& program, const std::vector<std::string>& args);   // quoted where needed, to show and copy

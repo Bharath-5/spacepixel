@@ -69,7 +69,7 @@ Cl::Cl(const Options& o) : opt(o) {
     if (all.empty()) throw Unsupported(std::string("no OpenCL device found. Install the OpenCL driver for your GPU, or PoCL to use the CPU. ") + hint);
     const Found* pick = o.device.empty() ? &all[0] : nullptr; auto want = lower(o.device);
     if (!pick && want.find_first_not_of("0123456789") == std::string::npos) { size_t i = want.size() < 4 ? std::stoul(want) : ~size_t(0); if (i < all.size()) pick = &all[i]; }
-    for (auto& f : all) if (!pick && (want == "cpu" ? f.rank == 2 : want == "gpu" ? f.rank == 0 : lower(f.name + " " + f.plat).find(want) != std::string::npos)) pick = &f;
+    for (auto& f : all) if (!pick && (want == "cpu" ? f.rank == 2 : want == "gpu" ? f.rank == 0 : (lower(f.name + " " + f.plat).find(want) != std::string::npos || lower(f.name + " (" + f.plat + ")").find(want) != std::string::npos))) pick = &f;
     if (!pick || o.devices) { std::string s; std::vector<std::string> list; for (size_t i = 0; i < all.size(); i++) { list.push_back(strf("%zu: %s (%s)%s", i, all[i].name.c_str(), all[i].plat.c_str(), all[i].rank == 2 ? kSoftware : "")); s += "\n  " + list.back(); } throw NoDevice("no OpenCL device matches '" + o.device + "'; available:" + s + "\n" + hint, list); }
     if (o.device.empty() && pick->rank == 2) std::fprintf(stderr, "NOTE: no OpenCL GPU found, using the CPU. %s\n", hint);
     plat = pick->p; dev = pick->d; type = pick->t; name = pick->name; platName = pick->plat; driver = text(CL_DRIVER_VERSION);

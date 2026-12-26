@@ -1,5 +1,6 @@
 #include "gui/plan.h"
 #include "options.h"
+#include <cctype>
 #include <cstdio>
 #include <stdexcept>
 
@@ -36,4 +37,10 @@ std::string Plan::problem() const {
 std::string commandLine(const std::string& program, const std::vector<std::string>& args) {
     std::string s; auto add = [&](const std::string& x) { if (!s.empty()) s += ' '; s += x.empty() || x.find_first_of(" \t'&()|<>;$*") != std::string::npos ? '"' + x + '"' : x; };
     add(program); for (auto& a : args) add(a); return s;
+}
+std::string deviceChoice(const std::vector<std::string>& lines, size_t i) {
+    auto name = [&](size_t k) { auto& l = lines[k]; auto c = l.find(": "); std::string n = c == l.npos ? l : l.substr(c + 2), soft = kSoftware; if (n.size() > soft.size() && n.compare(n.size() - soft.size(), soft.size(), soft) == 0) n.resize(n.size() - soft.size()); for (auto& x : n) x = (char)std::tolower((unsigned char)x); return n; };
+    std::string id = lines[i].substr(0, lines[i].find(": ")), mine = name(i); if (id == "warp" || mine.empty() || mine.find_first_not_of("0123456789") == mine.npos) return id;
+    for (size_t k = 0; k < lines.size(); k++) if (k != i && name(k).find(mine) != std::string::npos) return id;
+    return lines[i].substr(id.size() + 2, mine.size());
 }

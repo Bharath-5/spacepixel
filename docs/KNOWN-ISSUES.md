@@ -43,7 +43,10 @@ Mesa's Intel driver and on lavapipe, the last two without validation errors. We 
 - `dynamic_depth_range`: `vkCmdSetDepthClipNegativeOneToOneEXT` has no effect. The same setting in the pipeline works.
 - `ycbcr_444`: the driver crashes (in `igvk64.dll`), although it reports the format as usable. Use `--skip ycbcr_444` for a full run.
 
-`stream_output` fails there with Direct3D 12: some captured values are 0. Which ones differs between runs, and the cause is not known.
+`stream_output` fails there with Direct3D 12 in every run: of three captured vertices, the positions are right, but the colours are lost. In one run
+part of them survived. The same shader and layout work with Direct3D 11 on that GPU, and with Direct3D 12 on NVIDIA, WARP and vkd3d-proton.
+
+`tile_copies` lost the device there with Direct3D 11 (`DXGI_ERROR_DEVICE_REMOVED`) in the only run so far. The cause is not known.
 
 Direct3D 11 stability runs on the same NVIDIA GPU use more and more memory: private memory grew from 691 to 1515 MB in 15
 minutes, with no sign of levelling off and no wrong results. The program's own data stayed at 10 MB or less, so the memory is

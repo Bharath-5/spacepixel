@@ -1,14 +1,12 @@
-The first release. SpacePixel checks your graphics drivers with one click, on Vulkan, OpenCL, Direct3D 11 and Direct3D 12.
+A small update after the first complete check on a laptop with an NVIDIA and an Intel graphics card.
 
 **Which file?** `windows-x64.zip` for nearly every PC. Extract it, double-click `spacepixel.exe` and press **Start**. Windows may warn about an
 unknown publisher, because the program is not signed: choose *More info*, then *Run anyway*. The [README](https://github.com/Bharath-5/spacepixel#readme) explains the results.
 
-- About 650 tests that compare every result with the right answer, with pictures of what went wrong
-- One verdict and one report for all drivers of the computer
-- Stress test, speed measurement, comparison of two runs, and a game to play meanwhile
-- It has found faults in drivers from NVIDIA, Intel and Mesa: see the [list](https://github.com/Bharath-5/spacepixel/blob/main/docs/KNOWN-ISSUES.md)
+- **Fixed:** on a computer with two graphics cards, a run could use the other card than the one it named. The report always showed the right one.
+- An Intel fault with Direct3D 12 (`stream_output`) is now on the list of known faults.
+- If a Direct3D driver drops the device, the report says why.
 
-**Tested on** NVIDIA RTX 3050 and Intel UHD Graphics (Windows), Intel HD 530 (Linux), and software renderers. It has not run on an AMD graphics card
-yet, so reports from one are very welcome. The 32-bit and Arm versions have only run on software renderers.
+It has not run on an AMD graphics card yet, so reports from one are very welcome.
 
 `SHA256SUMS.txt` is for checking downloads; you do not need it.

@@ -35,7 +35,7 @@ struct Dx {
     std::recursive_mutex lock;
     std::atomic<bool> hung{false};                               // nothing may be waited for any more, only abandoned
     std::atomic<bool> useEvents{true};                           // wait() sleeps until the GPU signals; off if the driver cannot do that
-    explicit Dx(const Options&);
+    explicit Dx(const Options&); ~Dx();
     std::string levelName() const { return strf("%d_%d", fl >> 12, fl >> 8 & 15); }
     std::string missing(const std::string& need) const;          // empty if the device has it
     template <class T> T feature(D3D11_FEATURE f) const { T t{}; if (FAILED(dev->CheckFeatureSupport(f, &t, sizeof t))) t = T{}; return t; }

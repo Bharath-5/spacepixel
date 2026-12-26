@@ -211,6 +211,7 @@ public:
         for (auto& [api, d] : devices_) if (d.child.running()) {
             string last; for (auto& l : d.child.poll()) { auto c = l.find(": "); string id = l.substr(0, c); if (c != string::npos && (id == "warp" || id.find_first_not_of("0123456789") == string::npos)) d.found.push_back({id, l.substr(c + 2)}); else if (!l.empty()) last = l; }
             if (!last.empty()) d.error = last;
+            if (!d.child.running()) { vector<string> lines; for (auto& x : d.found) lines.push_back(x.id + ": " + x.name); for (size_t k = 0; k < lines.size(); k++) { auto s = deviceChoice(lines, k); if (p_.api == api && p_.device == d.found[k].id) p_.device = s; d.found[k].id = s; } }
             if (!d.child.running() && d.found.empty() && d.error.empty()) d.error = "No devices found"; else if (!d.found.empty()) d.error.clear();
         }
         if (tests_.child.running()) {

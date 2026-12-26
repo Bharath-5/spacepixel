@@ -12,6 +12,7 @@ const Fault kFaults[] = {
     {"vulkan", "intel-windows", "dynamic_depth_clamp", "31.0.101.4502", "Turning clamping off with vkCmdSetDepthClampEnableEXT does not turn clipping on"},
     {"vulkan", "intel-windows", "dynamic_depth_range", "31.0.101.4502", "vkCmdSetDepthClipNegativeOneToOneEXT has no effect"},
     {"vulkan", "intel-windows", "ycbcr_444", "31.0.101.4502", "The driver crashes with a two-plane 4:4:4 image although it reports support"},
+    {"d3d12", "intel-windows", "stream_output", "31.0.101.4502", "Colours captured from a geometry shader are lost, positions are right"},
     {"vulkan", "lavapipe", "solid_rect", "Mesa 26.3.3", "A solid rectangle that starts at or past the centre of the target is written as zeros"},
     {"vulkan", "lavapipe", "dynamic_logic_op", "Mesa 26.3.3", "A second vkCmdSetLogicOpEXT has no effect until some other state changes"},
     {"vulkan", "lavapipe", "memory_budget", "Mesa 26.3.3", "The 32-bit Windows build reports a budget larger than the heap", 1, 0, 32},

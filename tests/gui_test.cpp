@@ -59,6 +59,7 @@ static int fake(const std::vector<std::string>& a) {
         if (gFake == "list-crash") std::_Exit(77);
         std::printf("a warning: from a library\n0: Good GPU\n1: llvmpipe%s\n", kSoftware); return end(0);
     }
+    if (value("--device") != "Good GPU") { std::printf("error: wrong device\n"); return end(2); }   // not its number, which can change
     if (gFake == "old") { std::printf("error: %s\n", Unsupported("this device has 1.2").what()); return end(2); }
     if (gFake == "start") { std::printf("error: vkCreateDevice failed\n"); return end(2); }
     bool stress = holds(a, "--stability"); if (gFake == "no-window" && stress && !holds(a, "--headless")) { std::printf("error: %s\n", Unsupported("no window").what()); return end(2); }
@@ -93,6 +94,8 @@ static void quick() {
         CHECK((name != "crash" && name != "hang") || text.find("Tests, continued: 2 passed") != text.npos);
         CHECK(name != "crash" || text.find("Stress: every result was correct") != text.npos);   // a crash ends only its own part
     }
+    std::vector<std::string> l{"0: NV 3050", "1: NV 3050 Ti", "2: Intel(R) UHD (Intel(R) CL)", "3: Twin", "4: twin", "5: llvmpipe" + std::string(kSoftware), "warp: Microsoft's software renderer"};
+    const char* choice[] = {"0", "NV 3050 Ti", "Intel(R) UHD (Intel(R) CL)", "3", "4", "llvmpipe", "warp"}; for (size_t i = 0; i < l.size(); i++) CHECK(deviceChoice(l, i) == choice[i]);
     QuickResult r; CHECK(verdict(r) == QuickState::Missing); CHECK(quickExitCode(QuickState::Known, true) == 0 && quickExitCode(QuickState::Known, false) == 1 && quickExitCode(QuickState::Bad, true) == 1);
     std::filesystem::remove_all(root, e);
 }

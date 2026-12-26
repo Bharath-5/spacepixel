@@ -1,6 +1,7 @@
 #include "backend/d3d11/dx.h"
 #include <d3dcompiler.h>
 #include <algorithm>
+#include <atomic>
 #include <chrono>
 #include <cstdarg>
 #include <cstdio>
@@ -8,15 +9,18 @@
 
 namespace dx {
 std::string strf(const char* fmt, ...) { char b[1024]; va_list a; va_start(a, fmt); std::vsnprintf(b, sizeof b, fmt, a); va_end(a); return b; }
+static std::atomic<ID3D11Device*> current{nullptr};           // the device in use, to ask why it was lost
 void hr(HRESULT r, const char* call) {
     if (SUCCEEDED(r)) return;
     std::string m = strf("%.160s returned 0x%08lx", call, (unsigned long)r);
+    if (auto* d = current.load(); d && r == DXGI_ERROR_DEVICE_REMOVED) m += strf(", reason 0x%08lx", (unsigned long)d->GetDeviceRemovedReason());
     for (HRESULT l : {DXGI_ERROR_DEVICE_REMOVED, DXGI_ERROR_DEVICE_RESET, DXGI_ERROR_DEVICE_HUNG, DXGI_ERROR_DRIVER_INTERNAL_ERROR}) if (r == l) throw DeviceLost(m);
     throw std::runtime_error(m);
 }
 static std::string narrow(const wchar_t* w) { std::string s; for (; *w; w++) s += *w < 128 ? (char)*w : '?'; return s; }
 static std::string lower(std::string s) { for (auto& c : s) c = (char)std::tolower((unsigned char)c); return s; }
 
+Dx::~Dx() { ID3D11Device* mine = dev.Get(); current.compare_exchange_strong(mine, nullptr); }
 Dx::Dx(const Options& o) : opt(o) {
     if (auto nt = GetModuleHandleA("ntdll.dll")) wine = GetProcAddress(nt, "wine_get_version") != nullptr;
     HR(CreateDXGIFactory1(IID_PPV_ARGS(&factory)));
@@ -48,6 +52,7 @@ Dx::Dx(const Options& o) : opt(o) {
     ComPtr<IDXGIDevice> dd; HR(dev.As(&dd)); ComPtr<IDXGIAdapter> da; HR(dd->GetAdapter(&da)); HR(da.As(&adapter)); HR(adapter->GetDesc1(&desc)); HR(adapter->GetParent(IID_PPV_ARGS(factory.ReleaseAndGetAddressOf()))); name = narrow(desc.Description);
     if (wine) { static const GUID k{0xe2ef5fa5, 0xdc21, 0x4af7, {0x90, 0xc4, 0xf6, 0x7e, 0xf6, 0xa0, 0x93, 0x23}}; ComPtr<IUnknown> x; layer = SUCCEEDED(dev->QueryInterface(k, (void**)x.GetAddressOf())) ? "dxvk" : "wine"; }   // Wine has its own Direct3D, but another one may have been installed over it. Both offer an interface to their Vulkan objects.
     LARGE_INTEGER v{}; if (SUCCEEDED(adapter->CheckInterfaceSupport(__uuidof(IDXGIDevice), &v))) driver = strf("%u.%u.%u.%u", HIWORD(v.HighPart), LOWORD(v.HighPart), HIWORD(v.LowPart), LOWORD(v.LowPart));
+    current = dev.Get();
 }
 std::string Dx::missing(const std::string& n) const {
     auto need = [&](bool ok, const char* what) { return ok ? std::string() : std::string("needs ") + what; };

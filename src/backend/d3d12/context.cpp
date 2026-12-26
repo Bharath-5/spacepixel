@@ -1,5 +1,6 @@
 #include "backend/d3d12/dx12.h"
 #include <d3dcompiler.h>
+#include <atomic>
 #include <chrono>
 #include <cstdarg>
 #include <cstdio>
@@ -7,9 +8,11 @@
 
 namespace d12 {
 std::string strf(const char* fmt, ...) { char b[1024]; va_list a; va_start(a, fmt); std::vsnprintf(b, sizeof b, fmt, a); va_end(a); return b; }
+static std::atomic<ID3D12Device*> current{nullptr};           // the device in use, to ask why it was lost
 void hr(HRESULT r, const char* call) {
     if (SUCCEEDED(r)) return;
     std::string m = strf("%.160s returned 0x%08lx", call, (unsigned long)r);
+    if (auto* d = current.load(); d && r == DXGI_ERROR_DEVICE_REMOVED) m += strf(", reason 0x%08lx", (unsigned long)d->GetDeviceRemovedReason());
     for (HRESULT l : {DXGI_ERROR_DEVICE_REMOVED, DXGI_ERROR_DEVICE_RESET, DXGI_ERROR_DEVICE_HUNG, DXGI_ERROR_DRIVER_INTERNAL_ERROR}) if (r == l) throw DeviceLost(m);
     throw std::runtime_error(m);
 }
@@ -21,6 +24,7 @@ template <class F> static F entry(const char* name) {
     auto f = (F)(void*)GetProcAddress(m, name); if (!f) throw std::runtime_error(std::string("d3d12.dll has no ") + name); return f;
 }
 
+Dx::~Dx() { ID3D12Device* mine = dev.Get(); current.compare_exchange_strong(mine, nullptr); }
 Dx::Dx(const Options& o) : opt(o) {
     if (auto nt = GetModuleHandleA("ntdll.dll")) wine = GetProcAddress(nt, "wine_get_version") != nullptr;
     auto create = entry<PFN_D3D12_CREATE_DEVICE>("D3D12CreateDevice");
@@ -56,6 +60,7 @@ Dx::Dx(const Options& o) : opt(o) {
     root = rootSignature({3, p, 0, nullptr, D3D12_ROOT_SIGNATURE_FLAG_ALLOW_INPUT_ASSEMBLER_INPUT_LAYOUT | D3D12_ROOT_SIGNATURE_FLAG_ALLOW_STREAM_OUTPUT});
     if (wine) { static const GUID k{0x39da4e09, 0xbd1c, 0x4198, {0x9f, 0xae, 0x86, 0xbb, 0xe3, 0xbe, 0x41, 0xfd}}; ComPtr<IUnknown> x; layer = SUCCEEDED(dev->QueryInterface(k, (void**)x.GetAddressOf())) ? "vkd3d-proton" : "wine"; }   // Wine has its own Direct3D, but another one may have been installed over it. Both offer an interface to their Vulkan objects.
     LARGE_INTEGER u{}; if (SUCCEEDED(adapter->CheckInterfaceSupport(__uuidof(IDXGIDevice), &u))) driver = strf("%u.%u.%u.%u", HIWORD(u.HighPart), LOWORD(u.HighPart), HIWORD(u.LowPart), LOWORD(u.LowPart));
+    current = dev.Get();
 }
 static ComPtr<ID3D12RootSignature> makeRoot(ID3D12Device* dev, HRESULT r, ID3DBlob* b, ID3DBlob* e) {    if (FAILED(r)) throw std::runtime_error("root signature: " + (e ? std::string((const char*)e->GetBufferPointer(), strnlen((const char*)e->GetBufferPointer(), e->GetBufferSize())) : strf("0x%08lx", (unsigned long)r)));
     ComPtr<ID3D12RootSignature> s; HR12(dev->CreateRootSignature(0, b->GetBufferPointer(), b->GetBufferSize(), IID_PPV_ARGS(&s))); return s;
