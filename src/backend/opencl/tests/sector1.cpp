@@ -1,4 +1,5 @@
 #include "common.h"
+#include <mutex>
 namespace ocl {
 OCL_SUITE(1) {
 T.push_back({1, "kernel_basic", "RUNNING A KERNEL", {}, {}, [](Env& e) { auto out = e.out(); auto k = e.kernel("pat"); e.frame = [=, &e](float t) { e.go(e.args(k, out, shift(t)), {4096}); }; e.check = [=, &e] { e.grid(out, pat, "kernel output"); }; }});
@@ -48,6 +49,43 @@ T.push_back({1, "kernel_info", "KERNEL INFORMATION", {}, {}, [](Env& e) {
 }});
 T.push_back({1, "clone_kernel", "CLONED KERNELS", {"cl:2.1"}, {}, [](Env& e) {   // the clone keeps its arguments when the original changes
     auto out = e.out(), other = e.buf(16384); auto k = e.args(e.kernel("pat"), out, 0u); auto c = mk([&](cl_int* r) { return clCloneKernel(k, r); }); e.defer([c] { clReleaseKernel(c); }); e.args(k, other, 9u); e.frame = [=, &e](float) { e.go(c, {4096}); e.go(k, {4096}); }; e.check = [=, &e] { e.grid(out, pat, "output of the clone"); };
+}});
+T.push_back({1, "reference_counts", "REFERENCE COUNTS", {}, {}, [](Env& e) {
+    auto out = e.out(); auto b = e.bufv(pattern()); auto k = e.args(e.kernel("copy"), out, b); cl_program p{}; CL(clGetKernelInfo(k, CL_KERNEL_PROGRAM, sizeof p, &p, nullptr));
+    e.frame = [=, &e](float) {                                   // everything has a second reference while the kernel runs
+        CL(clRetainMemObject(b.m)); CL(clRetainCommandQueue(e.q)); CL(clRetainKernel(k)); CL(clRetainProgram(p)); CL(clRetainContext(e.cl.ctx)); cl_event ev = e.go(k, {4096}); CL(clRetainEvent(ev)); CL(clReleaseEvent(ev));
+        CL(clReleaseMemObject(b.m)); CL(clReleaseCommandQueue(e.q)); CL(clReleaseKernel(k)); CL(clReleaseProgram(p)); CL(clReleaseContext(e.cl.ctx));
+    };
+    e.check = [=, &e] {
+        e.grid(out, pat, "kernel output");
+        auto pair = [&](const char* what, auto count, auto retain, auto release) {   // finished commands may drop their references late, so a count that moves by itself is read again
+            bool ok = false; for (int t = 0; t < 20 && !ok; t++) { if (t) std::this_thread::sleep_for(std::chrono::milliseconds(5)); cl_uint x = count(); retain(); cl_uint y = count(); release(); ok = y == x + 1 && count() == x; } e.expect(e.obs(ok), std::string(what) + ": the count does not follow retain and release");
+        };
+        pair("buffer", [&] { cl_uint c = 0; CL(clGetMemObjectInfo(b.m, CL_MEM_REFERENCE_COUNT, 4, &c, nullptr)); return c; }, [&] { CL(clRetainMemObject(b.m)); }, [&] { CL(clReleaseMemObject(b.m)); });
+        pair("queue", [&] { cl_uint c = 0; CL(clGetCommandQueueInfo(e.q, CL_QUEUE_REFERENCE_COUNT, 4, &c, nullptr)); return c; }, [&] { CL(clRetainCommandQueue(e.q)); }, [&] { CL(clReleaseCommandQueue(e.q)); });
+        pair("kernel", [&] { cl_uint c = 0; CL(clGetKernelInfo(k, CL_KERNEL_REFERENCE_COUNT, 4, &c, nullptr)); return c; }, [&] { CL(clRetainKernel(k)); }, [&] { CL(clReleaseKernel(k)); });
+        pair("context", [&] { cl_uint c = 0; CL(clGetContextInfo(e.cl.ctx, CL_CONTEXT_REFERENCE_COUNT, 4, &c, nullptr)); return c; }, [&] { CL(clRetainContext(e.cl.ctx)); }, [&] { CL(clReleaseContext(e.cl.ctx)); });
+    };
+}});
+T.push_back({1, "object_queries", "ASKING OBJECTS WHAT THEY ARE", {"images"}, {}, [](Env& e) {
+    e.check = [&e] {
+        cl_context c{}; cl_device_id d{}; CL(clGetCommandQueueInfo(e.q, CL_QUEUE_CONTEXT, sizeof c, &c, nullptr)); CL(clGetCommandQueueInfo(e.q, CL_QUEUE_DEVICE, sizeof d, &d, nullptr)); e.expect(e.obs(c == e.cl.ctx && d == e.cl.dev), "the queue names another context or device");
+        cl_uint n = 0; d = {}; CL(clGetContextInfo(e.cl.ctx, CL_CONTEXT_NUM_DEVICES, 4, &n, nullptr)); CL(clGetContextInfo(e.cl.ctx, CL_CONTEXT_DEVICES, sizeof d, &d, nullptr)); e.expect(e.obs(n == 1 && d == e.cl.dev), "the context lists other devices");
+        auto s = e.sampler(true, CL_ADDRESS_REPEAT, CL_FILTER_LINEAR); CL(clRetainSampler(s)); CL(clReleaseSampler(s)); cl_bool norm = 0; cl_addressing_mode a = 0; cl_filter_mode f = 0; CL(clGetSamplerInfo(s, CL_SAMPLER_NORMALIZED_COORDS, sizeof norm, &norm, nullptr)); CL(clGetSamplerInfo(s, CL_SAMPLER_ADDRESSING_MODE, sizeof a, &a, nullptr)); CL(clGetSamplerInfo(s, CL_SAMPLER_FILTER_MODE, sizeof f, &f, nullptr)); e.expect(e.obs(norm && a == CL_ADDRESS_REPEAT && f == CL_FILTER_LINEAR), "the sampler reports other settings");
+    };
+}});
+T.push_back({1, "context_callback", "CONTEXT DESTRUCTOR CALLBACKS", {"cl:3.0"}, {}, [](Env& e) {
+    e.check = [&e] {
+        struct Log { std::mutex m; std::vector<int> v; }; struct Note { std::shared_ptr<Log> log; int id; }; auto log = std::make_shared<Log>(); auto c = mk([&](cl_int* r) { return clCreateContext(nullptr, 1, &e.cl.dev, nullptr, nullptr, r); });
+        try { for (int k = 1; k <= 3; k++) { auto n = std::make_unique<Note>(Note{log, k}); CL(clSetContextDestructorCallback(c, [](cl_context, void* u) { std::unique_ptr<Note> x((Note*)u); std::lock_guard l(x->log->m); x->log->v.push_back(x->id); }, n.get())); (void)n.release(); } } catch (...) { clReleaseContext(c); throw; }
+        CL(clReleaseContext(c)); std::vector<int> v; for (int t = 0; t < 2000; t++) { { std::lock_guard l(log->m); v = log->v; } if (v.size() >= 3) break; std::this_thread::sleep_for(std::chrono::milliseconds(1)); }
+        e.expect(e.obs(v == std::vector<int>{3, 2, 1}), strf("%zu callbacks ran, expected 3 in reverse order", v.size()));
+    };
+}});
+T.push_back({1, "immutable_memory", "IMMUTABLE BUFFERS", {"cl_ext_immutable_memory_objects"}, {}, [](Env& e) {
+    auto out = e.out(); auto b = e.buf(16384, pattern().data(), CL_MEM_IMMUTABLE_EXT); auto k = e.args(e.kernel("copy_constant"), out, b);   // Mesa refuses it as "global const", although the specification does not
+    e.frame = [=, &e](float) { e.go(k, {4096}); };
+    e.check = [=, &e] { e.grid(out, pat, "contents given at creation"); cl_uint x = 1; cl_int r = clEnqueueWriteBuffer(e.q, b.m, CL_TRUE, 0, 4, &x, 0, nullptr, nullptr); e.expect(e.obs(r == CL_INVALID_OPERATION), strf("writing returned %d, expected CL_INVALID_OPERATION", r)); e.eq(e.data<uint32_t>(b)[0], pat(0), "first value after the refused write"); };
 }});
 }
 }

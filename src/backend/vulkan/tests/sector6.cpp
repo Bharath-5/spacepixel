@@ -157,4 +157,33 @@ T.push_back({6, "conservative_raster", "CONSERVATIVE RASTERIZATION", {"VK_EXT_co
     auto i = e.target(); auto l = e.layout(); GP g("quad.vert", "color.frag", l); auto a = e.gfx(g); VkPipelineRasterizationConservativeStateCreateInfoEXT cs{VK_STRUCTURE_TYPE_PIPELINE_RASTERIZATION_CONSERVATIVE_STATE_CREATE_INFO_EXT, nullptr, 0, VK_CONSERVATIVE_RASTERIZATION_MODE_OVERESTIMATE_EXT, 0}; g.rs.pNext = &cs; auto b = e.gfx(g);
     e.frame = [=, &e](VkCommandBuffer c, float) { e.begin(c, i); float s = .3f / 32; for (int k = 0; k < 2; k++) { e.bind(c, k ? b : a); float x = k ? .25f : -.75f; drawQuad(e, c, l, quad(x + .1f / 32, .1f / 32, x + s, s, WHITE)); } e.end(c); }; e.check = [=, &e] { auto q = e.px(i); e.near(q[at(8, 32)], iBLACK, "sub-pixel quad, normal"); e.near(q[at(40, 32)], iWHITE, "sub-pixel quad, conservative"); };
 }});
+T.push_back({6, "dynamic_multisampling", "DYNAMIC SAMPLE MASK", {"alphaToOne", "extendedDynamicState3RasterizationSamples", "extendedDynamicState3SampleMask", "extendedDynamicState3AlphaToCoverageEnable", "extendedDynamicState3AlphaToOneEnable"}, {}, [](Env& e) {
+    auto i = e.target(), m = e.img({.s = VK_SAMPLE_COUNT_4_BIT, .usage = VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT}); auto l = e.layout(); GP g("quad.vert", "color.frag", l); for (auto s : {VK_DYNAMIC_STATE_RASTERIZATION_SAMPLES_EXT, VK_DYNAMIC_STATE_SAMPLE_MASK_EXT, VK_DYNAMIC_STATE_ALPHA_TO_COVERAGE_ENABLE_EXT, VK_DYNAMIC_STATE_ALPHA_TO_ONE_ENABLE_EXT}) g.dyn.push_back(s); auto p = e.gfx(g);
+    e.frame = [=, &e](VkCommandBuffer c, float) {
+        e.begin(c, m, {0, 0, 0, 0}, nullptr, 1, 0, &i); e.bind(c, p); vkCmdSetRasterizationSamplesEXT(c, VK_SAMPLE_COUNT_4_BIT);
+        const struct { VkSampleMask mask; VkBool32 cov, one; float a; } d[4] = {{1, 0, 0, 1}, {3, 0, 0, 1}, {15, 0, 1, .25f}, {15, 1, 0, 0}};
+        for (int k = 0; k < 4; k++) { vkCmdSetSampleMaskEXT(c, VK_SAMPLE_COUNT_4_BIT, &d[k].mask); vkCmdSetAlphaToCoverageEnableEXT(c, d[k].cov); vkCmdSetAlphaToOneEnableEXT(c, d[k].one); drawQuad(e, c, l, quad(-1 + k * .5f, -1, -.5f + k * .5f, 1, {1, 1, 1, d[k].a})); } e.end(c);
+    };
+    e.check = [=, &e] { auto q = e.px(i); e.near(q[at(8, 32)], {64, 64, 64, 64}, "one of four samples"); e.near(q[at(24, 32)], {128, 128, 128, 128}, "two of four samples"); e.near(q[at(40, 32)], iWHITE, "alpha to one"); e.near(q[at(56, 32)], {0, 0, 0, 0}, "alpha 0 as coverage"); };
+}});
+T.push_back({6, "dynamic_logic_op", "DYNAMIC LOGIC OPS", {"logicOp", "extendedDynamicState3LogicOpEnable", "extendedDynamicState2LogicOp"}, {}, [](Env& e) {
+    auto i = e.target(); auto l = e.layout(); GP g("quad.vert", "color.frag", l); g.dyn.push_back(VK_DYNAMIC_STATE_LOGIC_OP_EXT); g.dyn.push_back(VK_DYNAMIC_STATE_LOGIC_OP_ENABLE_EXT); auto p = e.gfx(g);
+    e.frame = [=, &e](VkCommandBuffer c, float) { e.begin(c, i, {1, 0, 1, 0}); e.bind(c, p); vkCmdSetLogicOpEnableEXT(c, 1); vkCmdSetLogicOpEXT(c, VK_LOGIC_OP_XOR); drawQuad(e, c, l, quad(-1, -1, 0, 0, WHITE)); vkCmdSetLogicOpEXT(c, VK_LOGIC_OP_COPY_INVERTED); drawQuad(e, c, l, quad(0, -1, 1, 0, RED)); vkCmdSetLogicOpEnableEXT(c, 0); drawQuad(e, c, l, quad(-1, 0, 0, 1, RED)); e.end(c); };
+    e.check = [=, &e] { auto q = e.px(i); e.near(q[at(10, 10)], iGREEN, "XOR"); e.near(q[at(50, 10)], {0, 255, 255, 0}, "inverted copy"); e.near(q[at(10, 50)], iRED, "logic op off"); e.near(q[at(50, 50)], {255, 0, 255, 0}, "background"); };
+}});
+T.push_back({6, "dynamic_patch_size", "DYNAMIC PATCH SIZE", {"tessellationShader", "extendedDynamicState2PatchControlPoints"}, {}, [](Env& e) {
+    auto i = e.target(); GP g("tess.vert", "vcol.frag", VK_NULL_HANDLE); g.st.push_back({VK_SHADER_STAGE_TESSELLATION_CONTROL_BIT, "tess.tesc"}); g.st.push_back({VK_SHADER_STAGE_TESSELLATION_EVALUATION_BIT, "tess.tese"}); g.topo = VK_PRIMITIVE_TOPOLOGY_PATCH_LIST; g.patch = 1; g.dyn.push_back(VK_DYNAMIC_STATE_PATCH_CONTROL_POINTS_EXT); auto s = e.set({sb(0, e.buf(16))}); g.pl = s.pl; auto p = e.gfx(g);
+    e.frame = [=, &e](VkCommandBuffer c, float t) { e.begin(c, i); e.bind(c, p, &s); vkCmdSetPatchControlPointsEXT(c, 4); PC k; k.x = 32 + sway(t, 30); e.pc(c, s.pl, k); vkCmdDraw(c, 4, 1, 0, 0); e.end(c); };
+    e.check = [=, &e] { auto q = e.px(i); e.near(q[at(32, 8)], iBLACK, "above displaced centre"); e.near(q[at(1, 4)], {5, 26, 128, 255}, "undisplaced corner", 8); e.near(q[at(32, 40)], {129, 121, 128, 255}, "displaced centre", 8); };
+}});
+T.push_back({6, "dynamic_depth_clamp", "DYNAMIC DEPTH CLAMPING", {"depthClamp", "extendedDynamicState3DepthClampEnable"}, {}, [](Env& e) {
+    auto i = e.target(); auto l = e.layout(); GP g("quad.vert", "color.frag", l); g.dyn.push_back(VK_DYNAMIC_STATE_DEPTH_CLAMP_ENABLE_EXT); auto p = e.gfx(g);
+    e.frame = [=, &e](VkCommandBuffer c, float) { e.begin(c, i); e.bind(c, p); vkCmdSetDepthClampEnableEXT(c, 1); drawQuad(e, c, l, quad(-1, -1, 0, 1, GREEN, 1.5f)); vkCmdSetDepthClampEnableEXT(c, 0); drawQuad(e, c, l, quad(0, -1, 1, 1, RED, 1.5f)); e.end(c); };
+    e.check = [=, &e] { auto q = e.px(i); e.near(q[at(10, 32)], iGREEN, "beyond the far plane, clamped"); e.near(q[at(50, 32)], iBLACK, "beyond the far plane, clipped"); };
+}});
+T.push_back({6, "geometry_streams", "GEOMETRY SHADER STREAMS", {"geometryShader", "transformFeedback", "geometryStreams"}, {}, [](Env& e) {
+    auto i = e.target(); auto l = e.layout(); GP g; g.st = {{VK_SHADER_STAGE_VERTEX_BIT, "point.vert"}, {VK_SHADER_STAGE_GEOMETRY_BIT, "streams.geom"}}; g.pl = l; g.topo = VK_PRIMITIVE_TOPOLOGY_POINT_LIST; g.rs.rasterizerDiscardEnable = 1; auto p = e.gfx(g); std::array<Buf, 2> b{e.buf(256, nullptr, VK_BUFFER_USAGE_TRANSFORM_FEEDBACK_BUFFER_BIT_EXT), e.buf(256, nullptr, VK_BUFFER_USAGE_TRANSFORM_FEEDBACK_BUFFER_BIT_EXT)};
+    e.frame = [=, &e](VkCommandBuffer c, float) { for (auto& x : b) vkCmdFillBuffer(c, x.b, 0, VK_WHOLE_SIZE, 0); Env::bar(c); e.begin(c, i, BLUE); e.bind(c, p); e.pc(c, l, {}); VkBuffer h[2] = {b[0].b, b[1].b}; VkDeviceSize o[2] = {}, n[2] = {256, 256}; vkCmdBindTransformFeedbackBuffersEXT(c, 0, 2, h, o, n); vkCmdBeginTransformFeedbackEXT(c, 0, 0, nullptr, nullptr); vkCmdDraw(c, 64, 1, 0, 0); vkCmdEndTransformFeedbackEXT(c, 0, 0, nullptr, nullptr); e.end(c); };
+    e.check = [=, &e] { auto x = e.data<uint32_t>(b[0]), y = e.data<uint32_t>(b[1]); for (uint32_t k = 0; k < 64; k++) { e.eq(x[k], k * 3 + 1, "stream 0"); e.eq(y[k], k < 32 ? (2 * k + 1) * 5 : 0, "stream 1, every other point"); } };
+}});
 }

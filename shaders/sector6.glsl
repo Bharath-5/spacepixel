@@ -30,6 +30,10 @@ struct P{float y[4];}; taskPayloadSharedEXT P p; layout(local_size_x=1) in; layo
 void main(){ uint g=gl_WorkGroupID.x; SetMeshOutputsEXT(4,2); for(uint k=0;k<4;k++){ gl_MeshVerticesEXT[k].gl_Position=vec4((k&1u)*2.-1+pc.x,p.y[g]+(k>>1)*.5,0,1); c[k]=vec4(g/2.,1,0,1); } gl_PrimitiveTriangleIndicesEXT[0]=uvec3(0,1,2); gl_PrimitiveTriangleIndicesEXT[1]=uvec3(2,1,3); }
 //@ xfb.vert
 layout(xfb_buffer=0,xfb_offset=0,xfb_stride=16,location=0) out vec4 o; void main(){ o=vec4(gl_VertexIndex*2,gl_VertexIndex*gl_VertexIndex,7,1); gl_Position=vec4(vec2((gl_VertexIndex<<1)&2,gl_VertexIndex&2)*2-1,0,1); }
+//@ streams.geom
+layout(points) in; layout(points,max_vertices=2) out;
+layout(stream=0,xfb_buffer=0,xfb_offset=0,xfb_stride=4,location=0) out uint a; layout(stream=1,xfb_buffer=1,xfb_offset=0,xfb_stride=4,location=1) out uint b;
+void main(){ uint n=uint(gl_PrimitiveIDIn); gl_Position=vec4(0,0,0,1); a=n*3+1; EmitStreamVertex(0); EndStreamPrimitive(0); if((n&1u)==1u){ b=n*5; EmitStreamVertex(1); EndStreamPrimitive(1); } }
 //@ flat.vert
 layout(location=0) flat out vec4 c; void main(){ int v=gl_VertexIndex; gl_Position=vec4(vec2((v<<1)&2,v&2)*2-1,0,1); c=vec4(v==0?1:0,v==1?1:0,v==2?1:0,1); }
 //@ flat.frag

@@ -37,12 +37,13 @@ std::string strf(const char* fmt, ...) PRINTF_LIKE(1, 2);
     X(clEnqueueWriteBufferRect) X(clEnqueueFillBuffer) X(clEnqueueCopyBuffer) X(clEnqueueCopyBufferRect) X(clEnqueueReadImage) X(clEnqueueWriteImage) \
     X(clEnqueueFillImage) X(clEnqueueCopyImage) X(clEnqueueCopyImageToBuffer) X(clEnqueueCopyBufferToImage) X(clEnqueueMapBuffer) X(clEnqueueMapImage) \
     X(clEnqueueUnmapMemObject) X(clEnqueueMigrateMemObjects) X(clEnqueueNDRangeKernel) X(clEnqueueNativeKernel) X(clEnqueueMarkerWithWaitList) \
-    X(clEnqueueBarrierWithWaitList) X(clGetExtensionFunctionAddressForPlatform)
+    X(clEnqueueBarrierWithWaitList) X(clGetExtensionFunctionAddressForPlatform) X(clRetainMemObject) X(clRetainCommandQueue) \
+    X(clRetainSampler) X(clRetainKernel) X(clRetainProgram) X(clRetainEvent) X(clRetainContext) X(clGetCommandQueueInfo) X(clGetSamplerInfo) X(clGetContextInfo)
 #define OCL_FUNCTIONS_20(X) X(clCreateCommandQueueWithProperties) X(clCreatePipe) X(clSVMAlloc) X(clSVMFree) X(clEnqueueSVMMap) X(clEnqueueSVMUnmap) X(clEnqueueSVMMemcpy) \
-    X(clEnqueueSVMMemFill) X(clSetKernelArgSVMPointer) X(clSetKernelExecInfo) X(clCreateSamplerWithProperties)
-#define OCL_FUNCTIONS_21(X) X(clCreateProgramWithIL) X(clCloneKernel) X(clGetKernelSubGroupInfo) X(clGetDeviceAndHostTimer) X(clGetHostTimer)
+    X(clEnqueueSVMMemFill) X(clSetKernelArgSVMPointer) X(clSetKernelExecInfo) X(clEnqueueSVMFree) X(clCreateSamplerWithProperties)
+#define OCL_FUNCTIONS_21(X) X(clCreateProgramWithIL) X(clCloneKernel) X(clGetKernelSubGroupInfo) X(clGetDeviceAndHostTimer) X(clGetHostTimer) X(clEnqueueSVMMigrateMem)
 #define OCL_FUNCTIONS_22(X) X(clSetProgramSpecializationConstant)
-#define OCL_FUNCTIONS_30(X) X(clCreateBufferWithProperties) X(clCreateImageWithProperties)
+#define OCL_FUNCTIONS_30(X) X(clCreateBufferWithProperties) X(clCreateImageWithProperties) X(clSetContextDestructorCallback)
 #define OCL_FUNCTIONS(X) OCL_FUNCTIONS_12(X) OCL_FUNCTIONS_20(X) OCL_FUNCTIONS_21(X) OCL_FUNCTIONS_22(X) OCL_FUNCTIONS_30(X)
 namespace api {
 #define X(f) inline f##_fn f = nullptr;

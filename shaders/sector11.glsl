@@ -29,3 +29,7 @@ void main(){ uint i=gl_GlobalInvocationID.x; float v=float(i&3u); o[i]=uint(dFdx
 #extension GL_EXT_shared_memory_block : require
 layout(local_size_x=64) in; layout(std430,binding=0) buffer O{uint o[];}; shared A{uint a[64];}; shared B{uvec2 b[32];};
 void main(){ uint i=gl_GlobalInvocationID.x,l=gl_LocalInvocationIndex; a[l]=i*3; barrier(); uvec2 v=b[l/2]; o[i]=v.x+v.y; }
+//@ fxchg.comp
+#extension GL_EXT_shader_atomic_float : require
+layout(local_size_x=64) in; layout(std430,binding=0) buffer O{uint o[];}; shared float s; shared uint sum;
+void main(){ uint l=gl_LocalInvocationIndex; if(l==0){ s=0; sum=0; } barrier(); uint old=uint(atomicExchange(s,float(l+1))); atomicAdd(sum,old); barrier(); o[gl_GlobalInvocationID.x]=sum+uint(s)+gl_GlobalInvocationID.x; }

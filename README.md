@@ -57,17 +57,17 @@ These are the Vulkan sectors. The OpenCL ones are [listed below](#opencl).
 
 | Sector | What it tests | Tests |
 |---|---|---|
-| 1 Launch Bay | Memory, buffers, copies, synchronization, descriptors | 12 |
-| 2 Asteroid Belt | Drawing, blending, depth, textures, multisampling | 29 |
+| 1 Launch Bay | Memory, buffers, copies, synchronization, descriptors | 13 |
+| 2 Asteroid Belt | Drawing, blending, depth, textures, multisampling | 31 |
 | 3 Nebula | Compute, tessellation, geometry shaders, queries, sparse memory | 19 |
 | 4 Warp Gate | Vulkan 1.1 and 1.2 | 25 |
 | 5 Ion Storm | Vulkan 1.3 and 1.4 | 26 |
-| 6 Mothership | Ray tracing, mesh shaders, other extensions, presentation | 29 |
+| 6 Mothership | Ray tracing, mesh shaders, dynamic state, other extensions, presentation | 34 |
 | 7 Event Horizon | Robustness, descriptor heaps, present timing, variable pointers | 14 |
 | 8 Deep Field | 3D scenes: meshes and depth, perspective, shadow mapping, skybox | 4 |
 | 9 Dry Dock | Separate compute and transfer queues, and the less common parts of core Vulkan | 33 |
 | 10 Nova Core | All ray tracing stages, cooperative matrices, new number formats, generated commands | 17 |
-| 11 Outer Rim | Recent extensions: device address commands, pipeline binaries, feedback loops, HDR | 34 |
+| 11 Outer Rim | Recent extensions: device address commands, pipeline binaries, feedback loops, HDR | 38 |
 | 12 Xenotech | Vendor extensions: AMD, NVIDIA, Intel, Mesa, Arm | 21 |
 
 No GPU supports everything, so some tests are always skipped. If you have more than one GPU, a dedicated one is chosen
@@ -79,11 +79,11 @@ cannot draw.
 
 | Sector | What it tests | Tests |
 |---|---|---|
-| 1 Launch Bay | Buffers, mapping, kernel arguments, building, linking and saving programs | 14 |
+| 1 Launch Bay | Buffers, mapping, kernel arguments, building, linking and saving programs, object lifetimes | 18 |
 | 2 Asteroid Belt | Images of every shape, samplers, formats, copies | 14 |
 | 3 Nebula | Work-groups, local memory, vectors, maths accuracy, atomics, half and double precision | 15 |
 | 4 Warp Gate | Events, callbacks, out-of-order queues, profiling, native kernels, sub-devices | 10 |
-| 5 Ion Storm | Shared virtual memory, C11 atomics, pipes, device-side queues, SPIR-V, specialization constants | 14 |
+| 5 Ion Storm | Shared virtual memory, C11 atomics, pipes, device-side queues, SPIR-V, specialization constants | 16 |
 | 6 Mothership | Subgroups, command buffers, semaphores, dot products and other extensions | 21 |
 
 A GPU is chosen before a CPU. `--device` takes part of a device's name, its number, or `cpu`; `--list` shows what your
@@ -426,6 +426,12 @@ These tests are left failing on purpose.
 of an RGBA8 target is written as zeros. `LP_PERF=no_rast_linear` makes it pass, which points to
 llvmpipe's linear rasterizer.
 
+`dynamic_logic_op` fails on lavapipe (Mesa 26.3.3). A second `vkCmdSetLogicOpEXT` has no effect until some other state changes:
+turning the logic operation off and on again, or binding the same pipeline once more, makes it pass.
+
+Mesa's OpenCL driver (26.3.3) refuses a buffer made with `CL_MEM_IMMUTABLE_EXT` as a `global const` argument. We found no such rule in the
+specification. `immutable_memory` therefore reads it as `constant`, which works.
+
 `profiling` fails on Mesa's OpenCL driver (26.3.3, Intel HD 530). It reports about 0.001 ms for kernels that take
 hundreds of milliseconds. GPU times are therefore left out of OpenCL reports there.
 
@@ -503,9 +509,9 @@ Compared by name with the Vulkan 1.4.370 registry. "Covered" means used by at le
 
 | Area | Covered |
 |---|---|
-| Core 1.0 to 1.4 feature bits | 134 of 150 |
+| Core 1.0 to 1.4 feature bits | 136 of 150 |
 | Core 1.0 to 1.4 commands | 219 of 234 |
-| KHR and EXT extensions not merged into core | 93 of 166 |
+| KHR and EXT extensions not merged into core | 94 of 166 |
 | Vendor extensions | 22 of 134 |
 | Vulkan Video | 0 of 16 |
 
@@ -518,8 +524,8 @@ For OpenCL, compared with the headers of 2026.05.29:
 
 | Area | Covered |
 |---|---|
-| Core 1.0 to 3.0 functions | 74 of 115 (most of the others are deprecated, reference counting, or simple queries) |
-| `cl_khr` and `cl_ext` extensions | 32 of 77 |
+| Core 1.0 to 3.0 functions | 87 of 115 (most of the others are deprecated, reference counting, or simple queries) |
+| `cl_khr` and `cl_ext` extensions | 33 of 77 |
 | Vendor extensions | 2 of 49 |
 
 Not included: sharing memory directly with Vulkan or other APIs, and tensors.

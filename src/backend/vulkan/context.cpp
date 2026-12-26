@@ -122,7 +122,7 @@ void Vk::createDevice(const Tests& tests, const std::vector<std::string>& extra)
         for (auto& [name, off] : f.bits) {
             if (!*(VkBool32*)((char*)b + off)) continue;
             allFeats.insert(name); std::string s = name;
-            if (!on || sideOnly.count(s) || neverEnabled(s)) continue;
+            if (!on || sideOnly.count(s) || (neverEnabled(s) && !std::count(extra.begin(), extra.end(), s))) continue;
             *(VkBool32*)((char*)q.get() + off) = VK_TRUE; feats.insert(name);
         }
         if (on) { auto* e = (VkBaseOutStructure*)q.get(); e->pNext = (VkBaseOutStructure*)chain; chain = e; blobs.push_back(std::move(q)); }

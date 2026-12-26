@@ -2,6 +2,8 @@
 kernel void k(global uint* o, uint t) { uint i = get_global_id(0); o[i] = pat(i, t); }
 //@ xor
 kernel void k(global uint* o, uint a) { uint i = get_global_id(0); o[i] ^= a; }
+//@ copy_constant
+kernel void k(global uint* o, constant uint* a) { uint i = get_global_id(0); o[i] = a[i]; }
 //@ copy
 kernel void k(global uint* o, global const uint* a) { uint i = get_global_id(0); o[i] = a[i]; }
 //@ args

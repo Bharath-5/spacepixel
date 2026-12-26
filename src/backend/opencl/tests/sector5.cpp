@@ -35,5 +35,17 @@ T.push_back({5, "object_properties", "OBJECT PROPERTIES", {"cl:3.0"}, {}, [](Env
     cl_mem_properties none[] = {0}; Buf b{e.own(mk([&](cl_int* r) { return clCreateBufferWithProperties(e.cl.ctx, none, CL_MEM_READ_WRITE, 16384, nullptr, r); })), 16384}; e.show(b); auto k = e.args(e.kernel("pat"), b, 0u); e.frame = [=, &e](float) { e.go(k, {4096}); };
     e.check = [=, &e] { e.grid(b, pat, "kernel output"); cl_mem_properties got[4] = {9, 9, 9, 9}; size_t n = 0; CL(clGetMemObjectInfo(b.m, CL_MEM_PROPERTIES, sizeof got, got, &n)); e.expect(e.obs(n == sizeof none && got[0] == 0), "the buffer does not report the properties it was created with"); };
 }});
+T.push_back({5, "svm_free_queued", "FREEING SHARED MEMORY IN A QUEUE", {"svm-coarse"}, {}, [](Env& e) {   // the memory must live until the commands before it have used it
+    auto* b = (uint32_t*)svm(e, 16384); struct Count { std::atomic<int> asked{0}, freed{0}; }; auto n = std::make_shared<Count>(); struct Job { std::shared_ptr<Count> n; cl_context c; };
+    e.frame = [=, &e](float) {
+        void* a = clSVMAlloc(e.cl.ctx, CL_MEM_READ_WRITE, 16384, 0); if (!a) throw std::runtime_error("clSVMAlloc failed"); auto j = std::make_unique<Job>(Job{n, e.cl.ctx}); cl_uint f = 0xff305070; CL(clEnqueueSVMMemFill(e.q, a, &f, 4, 16384, 0, nullptr, nullptr)); CL(clEnqueueSVMMemcpy(e.q, CL_FALSE, b, a, 16384, 0, nullptr, nullptr));
+        CL(clEnqueueSVMFree(e.q, 1, &a, [](cl_command_queue, cl_uint k, void* p[], void* u) { std::unique_ptr<Job> x((Job*)u); for (cl_uint i = 0; i < k; i++) clSVMFree(x->c, p[i]); x->n->freed++; }, j.get(), 0, nullptr, nullptr)); (void)j.release(); n->asked++;
+    };
+    e.check = [=, &e] { for (int t = 0; t < 2000 && n->freed < n->asked; t++) std::this_thread::sleep_for(std::chrono::milliseconds(1)); e.eq(e.obs(n->freed.load()), n->asked.load(), "blocks freed"); withMap(e, b, 16384, [&] { for (uint32_t i = 0; i < 4096; i++) e.eq(e.obs(b[i]), 0xff305070u, "value copied before the memory was freed"); }); };
+}});
+T.push_back({5, "svm_migrate", "MOVING SHARED MEMORY", {"svm-coarse", "cl:2.1"}, {}, [](Env& e) {
+    auto* v = (uint32_t*)svm(e, 16384); auto k = e.kernel("svm_inc"); CL(clSetKernelArgSVMPointer(k, 0, v)); e.frame = [=, &e](float) { cl_uint z = 5; const void* p = v; CL(clEnqueueSVMMemFill(e.q, v, &z, 4, 16384, 0, nullptr, nullptr)); CL(clEnqueueSVMMigrateMem(e.q, 1, &p, nullptr, 0, 0, nullptr, nullptr)); e.go(k, {4096}); CL(clEnqueueSVMMigrateMem(e.q, 1, &p, nullptr, CL_MIGRATE_MEM_OBJECT_HOST, 0, nullptr, nullptr)); };
+    e.check = [=, &e] { withMap(e, v, 16384, [&] { for (uint32_t i = 0; i < 4096; i++) e.eq(e.obs(v[i]), 16u, "value"); }); };
+}});
 }
 }

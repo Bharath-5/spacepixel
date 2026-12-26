@@ -122,4 +122,14 @@ T.push_back({1, "specialization", "SPECIALIZATION CONSTANTS", {}, {}, [](Env& e)
     e.frame = [=, &e](VkCommandBuffer c, float t) { PC p; bool f = (int)(t * 4) & 1; p.a = f ? 2048 : 0; e.go(c, a, 64, 1, 1, p); p.a = 2048 - p.a; e.go(c, b, 16, 1, 1, p); };
     e.check = [=, &e] { e.grid(out, [](uint32_t i) { return 0xff000000u | (i < 2048 ? 200u | 32 << 8 : (i & 15) * 16 | 128 << 8); }, "specialized shaders"); };
 }});
+T.push_back({1, "nested_draws", "NESTED SECONDARY COMMAND BUFFERS", {"nestedCommandBuffer", "nestedCommandBufferRendering"}, {}, [](Env& e) {
+    auto i = e.target(); auto l = e.layout(); GP g("quad.vert", "color.frag", l); auto p = e.gfx(g); auto next = std::make_shared<size_t>(0); std::array<std::array<VkCommandBuffer, 3>, 4> sets;   // of each three, the last one only runs the other two; four sets, because earlier frames may still be running
+    for (auto& s : sets) for (int k = 0; k < 3; k++) {
+        VkCommandBuffer c = s[(size_t)k] = e.cmd(VK_COMMAND_BUFFER_LEVEL_SECONDARY); VkCommandBufferInheritanceRenderingInfo ri{VK_STRUCTURE_TYPE_COMMAND_BUFFER_INHERITANCE_RENDERING_INFO}; ri.colorAttachmentCount = 1; ri.pColorAttachmentFormats = &i.d.f; ri.rasterizationSamples = VK_SAMPLE_COUNT_1_BIT; ri.flags = VK_RENDERING_CONTENTS_SECONDARY_COMMAND_BUFFERS_BIT;
+        VkCommandBufferInheritanceInfo in{VK_STRUCTURE_TYPE_COMMAND_BUFFER_INHERITANCE_INFO, &ri}; VkCommandBufferBeginInfo b{VK_STRUCTURE_TYPE_COMMAND_BUFFER_BEGIN_INFO, nullptr, VK_COMMAND_BUFFER_USAGE_RENDER_PASS_CONTINUE_BIT, &in}; VK(vkBeginCommandBuffer(c, &b));
+        if (k == 2) vkCmdExecuteCommands(c, 2, s.data()); else { Env::viewport(c, 64, 64); e.bind(c, p); drawQuad(e, c, l, quad(k ? 0.f : -1.f, -1, k ? 1.f : 0.f, 1, k ? GREEN : RED)); } VK(vkEndCommandBuffer(c));
+    }
+    e.frame = [=, &e](VkCommandBuffer c, float) { e.rflags = VK_RENDERING_CONTENTS_SECONDARY_COMMAND_BUFFERS_BIT; e.begin(c, i); vkCmdExecuteCommands(c, 1, &sets[++*next % 4][2]); e.end(c); e.rflags = 0; };
+    e.check = [=, &e] { auto q = e.px(i); e.near(q[at(10, 32)], iRED, "first inner buffer"); e.near(q[at(50, 32)], iGREEN, "second inner buffer"); };
+}});
 }

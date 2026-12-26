@@ -171,4 +171,14 @@ T.push_back({2, "clip_cull_distance", "CLIP AND CULL DISTANCES", {"shaderClipDis
     e.frame = [=, &e](VkCommandBuffer c, float t) { e.begin(c, i); e.bind(c, p); PC k = quad(0, 0, 0, 0, GREEN); k.x = sway(t); drawQuad(e, c, l, k); k.a = 1; k.v[0] = 1; drawQuad(e, c, l, k); e.end(c); };
     e.check = [=, &e] { auto q = e.px(i); e.near(q[at(10, 32)], iGREEN, "kept by clip distance, second quad culled"); e.near(q[at(50, 32)], iBLACK, "clipped half"); };
 }});
+T.push_back({2, "alpha_to_one", "ALPHA TO ONE", {"alphaToOne"}, {}, [](Env& e) {
+    auto i = e.target(), m = e.img({.s = VK_SAMPLE_COUNT_4_BIT, .usage = VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT}); auto l = e.layout(); GP g("quad.vert", "color.frag", l); g.ms.rasterizationSamples = VK_SAMPLE_COUNT_4_BIT; g.ms.alphaToOneEnable = 1; auto p = e.gfx(g);
+    e.frame = [=, &e](VkCommandBuffer c, float) { e.begin(c, m, {0, 0, 0, 0}, nullptr, 1, 0, &i); e.bind(c, p); drawQuad(e, c, l, quad(-1, -1, 0, 1, {1, .5f, 0, .25f})); e.end(c); };
+    e.check = [=, &e] { auto q = e.px(i); e.near(q[at(10, 32)], {255, 128, 0, 255}, "alpha .25 replaced by 1"); e.near(q[at(50, 32)], {0, 0, 0, 0}, "background"); };
+}});
+T.push_back({2, "packed_4444", "16-BIT 4444 TEXTURES", {"formatA4R4G4B4"}, {}, [](Env& e) {
+    std::vector<uint16_t> v(4096); for (uint32_t k = 0; k < 4096; k++) v[k] = (uint16_t)(k * 40503u); auto t = e.img({.f = VK_FORMAT_A4R4G4B4_UNORM_PACK16, .usage = VK_IMAGE_USAGE_SAMPLED_BIT | VK_IMAGE_USAGE_TRANSFER_DST_BIT}); e.upload(t, v.data(), 8192);
+    auto i = e.target(); auto s = e.set({tx(0, t, e.sampler())}); GP g("quad.vert", "tex.frag", s.pl); auto p = e.gfx(g); e.frame = [=, &e](VkCommandBuffer c, float) { e.begin(c, i); e.bind(c, p, &s); auto k = quad(-1, -1, 1, 1, WHITE); k.x = 1; drawQuad(e, c, s.pl, k); e.end(c); };
+    e.check = [=, &e] { auto q = e.px(i); for (uint32_t k = 0; k < 4096; k++) { int x = v[k]; e.near(q[k], {(x >> 8 & 15) * 17, (x >> 4 & 15) * 17, (x & 15) * 17, (x >> 12) * 17}, "unpacked colour", 1); } };
+}});
 }

@@ -157,4 +157,26 @@ T.push_back({11, "swapchain_maintenance", "PRESENT FENCES AND IMAGE RELEASE", {"
         for (int k = 0; k < 8; k++) { uint32_t i; VkResult r = vkAcquireNextImageKHR(e.dev, sc, 2000000000, VK_NULL_HANDLE, f, &i); if (r != VK_SUBOPTIMAL_KHR) VK(r); e.expect(r != VK_TIMEOUT, "no image: released images were not returned"); if (r == VK_TIMEOUT) return; e.wait(f); VK(vkResetFences(e.dev, 1, &f)); VkReleaseSwapchainImagesInfoKHR ri{VK_STRUCTURE_TYPE_RELEASE_SWAPCHAIN_IMAGES_INFO_KHR, nullptr, sc, 1, &i}; VK(vkReleaseSwapchainImagesKHR(e.dev, &ri)); }   // more often than there are images
     }); };
 }});
+T.push_back({11, "depth_clamp_range", "CHOSEN DEPTH CLAMP RANGE", {"depthClampControl", "depthClamp"}, {}, [](Env& e) {
+    GP g("quad.vert", "color.frag", e.layout()); const VkDepthClampRangeEXT r{.25f, .75f}; const VkPipelineViewportDepthClampControlCreateInfoEXT ci{VK_STRUCTURE_TYPE_PIPELINE_VIEWPORT_DEPTH_CLAMP_CONTROL_CREATE_INFO_EXT, nullptr, VK_DEPTH_CLAMP_MODE_USER_DEFINED_RANGE_EXT, &r}; g.vpNext = &ci; g.rs.depthClampEnable = 1; depthOut(e, g, .9f, {}, .75f, "clamped to .75");
+}});
+T.push_back({11, "sampled_slice", "SAMPLING ONE SLICE", {"sampler2DViewOf3D"}, {}, [](Env& e) {
+    auto t = e.img({.d = 4, .usage = VK_IMAGE_USAGE_SAMPLED_BIT | VK_IMAGE_USAGE_TRANSFER_DST_BIT, .flags = VK_IMAGE_CREATE_2D_VIEW_COMPATIBLE_BIT_EXT, .view = VK_IMAGE_VIEW_TYPE_3D}); auto one = t; one.v = e.viewOf(t, VK_IMAGE_VIEW_TYPE_2D, {1, 0, 1, 2, 1}); auto good = e.bufv(pattern()), other = e.bufv(std::vector<uint32_t>(4096, rgba(255, 0, 255)));
+    auto i = e.target(); auto s = e.set({tx(0, one, e.sampler())}); GP g("quad.vert", "tex.frag", s.pl); auto p = e.gfx(g);
+    e.frame = [=, &e](VkCommandBuffer c, float) { for (int z = 0; z < 4; z++) { auto r = whole(1, z); vkCmdCopyBufferToImage(c, z == 2 ? good.b : other.b, t.i, G, 1, &r); } Env::bar(c); e.begin(c, i); e.bind(c, p, &s); auto k = quad(-1, -1, 1, 1, WHITE); k.x = 1; drawQuad(e, c, s.pl, k); e.end(c); };
+    e.check = [=, &e] { auto q = e.px(i); for (uint32_t k = 0; k < 4096; k++) e.eq(q[k], pat(k), "texel of slice 2"); };
+}});
+T.push_back({11, "shared_float_exchange", "SHARED FLOAT ATOMICS", {"shaderSharedFloat32Atomics"}, {}, [](Env& e) { compute(e, "fxchg.comp", [](uint32_t i) { return 2080 + i; }, "every value exchanged exactly once"); }});
+T.push_back({11, "address_replay", "REPLAYED BUFFER ADDRESSES", {"bufferDeviceAddress"}, {}, [](Env& e) {   // what capture tools rely on: a new buffer at the address of an old one
+    e.check = [&e] {
+        Env& s = e.side(); uint64_t buffer = 0, memory = 0;      // 0 asks for any address
+        auto make = [&] {
+            struct Pair { VkDevice d; VkBuffer b{}; VkDeviceMemory m{}; ~Pair() { vkDestroyBuffer(d, b, nullptr); vkFreeMemory(d, m, nullptr); } } p{s.dev};
+            VkBufferOpaqueCaptureAddressCreateInfo oi{VK_STRUCTURE_TYPE_BUFFER_OPAQUE_CAPTURE_ADDRESS_CREATE_INFO, nullptr, buffer}; VkBufferCreateInfo ci{VK_STRUCTURE_TYPE_BUFFER_CREATE_INFO, &oi, VK_BUFFER_CREATE_DEVICE_ADDRESS_CAPTURE_REPLAY_BIT, 1 << 20, VK_BUFFER_USAGE_STORAGE_BUFFER_BIT | VK_BUFFER_USAGE_SHADER_DEVICE_ADDRESS_BIT}; VK(vkCreateBuffer(s.dev, &ci, nullptr, &p.b)); VkMemoryRequirements r; vkGetBufferMemoryRequirements(s.dev, p.b, &r);
+            VkMemoryOpaqueCaptureAddressAllocateInfo mo{VK_STRUCTURE_TYPE_MEMORY_OPAQUE_CAPTURE_ADDRESS_ALLOCATE_INFO, nullptr, memory}; VkMemoryAllocateFlagsInfo fi{VK_STRUCTURE_TYPE_MEMORY_ALLOCATE_FLAGS_INFO, &mo, VK_MEMORY_ALLOCATE_DEVICE_ADDRESS_BIT | VK_MEMORY_ALLOCATE_DEVICE_ADDRESS_CAPTURE_REPLAY_BIT}; VkMemoryAllocateInfo ai{VK_STRUCTURE_TYPE_MEMORY_ALLOCATE_INFO, &fi, r.size, s.vk.memType(r.memoryTypeBits, 0)}; VK(vkAllocateMemory(s.dev, &ai, nullptr, &p.m)); VK(vkBindBufferMemory(s.dev, p.b, p.m, 0));
+            VkBufferDeviceAddressInfo bi{VK_STRUCTURE_TYPE_BUFFER_DEVICE_ADDRESS_INFO, nullptr, p.b}; VkDeviceMemoryOpaqueCaptureAddressInfo mi{VK_STRUCTURE_TYPE_DEVICE_MEMORY_OPAQUE_CAPTURE_ADDRESS_INFO, nullptr, p.m}; buffer = vkGetBufferOpaqueCaptureAddress(s.dev, &bi); memory = vkGetDeviceMemoryOpaqueCaptureAddress(s.dev, &mi); return vkGetBufferDeviceAddress(s.dev, &bi);
+        };
+        auto a = make(), b = make(); e.expect(e.obs(a != 0), "the buffer has no address"); e.eq(e.obs(b), a, "address of the second buffer");
+    };
+}, {"bufferDeviceAddressCaptureReplay"}});
 }

@@ -95,7 +95,7 @@ jobs:
             echo "::notice title=${name}::$(($log | Select-String '^PASS|\] SKIPPED|^RESULT|^ Overall' | ForEach-Object { "$_".Trim() -replace '%', '%25' }) -join '%0A')"
             if ($code) { $script:bad++; echo "::error title=$name exited with ${code}::$(($log | Select-String '\] FAIL|FAILED|^error|STOPPED|CRASH' | ForEach-Object { "$_".Trim() }) -join '%0A')" }
           }
-          $known = if ($env:ARCH -eq 'x86') { 'solid_rect,memory_budget' } else { 'solid_rect' }   # see README, known driver issues
+          $known = if ($env:ARCH -eq 'x86') { 'solid_rect,dynamic_logic_op,memory_budget' } else { 'solid_rect,dynamic_logic_op' }   # see README, known driver issues
           Check vulkan --headless --tests-only --window-ticks 2 --allow-fail $known
           Check vulkan-stability --headless --stability 0.2
           Check vulkan-bench --bench --bench-seconds 0.3
