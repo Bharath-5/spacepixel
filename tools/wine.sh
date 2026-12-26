@@ -5,7 +5,7 @@ set -e
 here=$(cd "$(dirname "$0")/.." && pwd); mode=$1; exe=$(realpath "$2"); shift 2
 : "${WINE:=$here/build-cross/wine/usr/bin/wine}" "${DXVK:=$here/build-cross/dxvk}" "${VKD3D:=$here/build-cross/vkd3d}" "${WINEPREFIX:=$here/build-cross/wineprefix}"
 [ -x "$WINE" ] || WINE=wine
-export WINEPREFIX VKD3D_DEBUG="${VKD3D_DEBUG:-none}" WINEDEBUG="${WINEDEBUG:--all}" DXVK_LOG_LEVEL="${DXVK_LOG_LEVEL:-none}" WINEDLLOVERRIDES="mscoree,mshtml=;winemenubuilder.exe=d"
+export WINEPREFIX VKD3D_DEBUG="${VKD3D_DEBUG:-none}" VKD3D_SHADER_CACHE_PATH="${VKD3D_SHADER_CACHE_PATH:-0}" WINEDEBUG="${WINEDEBUG:--all}" DXVK_LOG_LEVEL="${DXVK_LOG_LEVEL:-none}" WINEDLLOVERRIDES="mscoree,mshtml=;winemenubuilder.exe=d"
 if [ "$mode" = dxvk ]; then
     # A folder of its own, so that DXVK's DLLs are found first without changing the Wine prefix.
     dir=$(dirname "$exe")/dxvk-run; mkdir -p "$dir"; for f in "$DXVK/x64/d3d11.dll" "$DXVK/x64/dxgi.dll" "$VKD3D/x64/d3d12.dll" "$VKD3D/x64/d3d12core.dll" "$exe"; do
