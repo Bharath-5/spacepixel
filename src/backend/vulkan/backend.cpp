@@ -10,7 +10,7 @@ std::string missingSide(const Vk&, const std::string&);
 namespace {
 constexpr uint32_t kFrames = 2, kMaxSpr = 6000, kMaxCube = 600;
 struct Uniform { glm::mat4 vp; glm::vec4 tint; };
-Tests collectTests() { auto s = Suite::all(); std::sort(s.begin(), s.end(), [](auto& a, auto& b) { return a.sector < b.sector; }); Tests t; for (auto& x : s) x.fill(t); return t; }
+Tests collectTests() { auto s = Suite::all(); std::stable_sort(s.begin(), s.end(), [](auto& a, auto& b) { return a.sector < b.sector; }); Tests t; for (auto& x : s) x.fill(t); return t; }
 
 class VulkanBackend final : public Backend {
     // Destroyed bottom-up: stress threads, swapchain, test, renderer, device.

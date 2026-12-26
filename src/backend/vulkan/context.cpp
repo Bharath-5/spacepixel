@@ -170,6 +170,14 @@ std::string Vk::missing(const std::string& n) const {
     if (allFeats.count(n) && !feats.count(n)) throw std::logic_error("the driver supports " + n + ", but it was not enabled");   // our mistake must not look like a skip
     return feats.count(n) ? "" : "driver lacks feature " + n;
 }
+// Reported by drivers, but nothing a test could check. Listed apart, so that the other lists show only real gaps.
+static const std::pair<const char*, const char*> kUntestable[] = {
+    {"extendedDynamicState", "part of core Vulkan 1.3, tested there"}, {"extendedDynamicState2", "part of core Vulkan 1.3, tested there"},
+    {"VK_EXT_shader_subgroup_vote", "old form of the core subgroup votes, tested there"},
+    {"VK_GOOGLE_decorate_string", "notes for shader tools"}, {"VK_GOOGLE_hlsl_functionality1", "notes for shader tools"}, {"VK_GOOGLE_user_type", "notes for shader tools"},
+    {"VK_KHR_shader_relaxed_extended_instruction", "debug information in shaders"}, {"shaderRelaxedExtendedInstruction", "debug information in shaders"},
+    {"VK_EXT_physical_device_drm", "device numbers for Linux display servers"}, {"VK_EXT_queue_family_foreign", "needs another driver to share with"},
+    {"VK_EXT_external_memory_acquire_unmodified", "needs another driver to share with"}};
 Coverage buildCoverage(const Vk& vk, const Tests& t) {
     Coverage c; std::set<std::string> have;
     for (auto& d : t) for (auto* v : {&d.need, &d.covers, &d.side}) for (auto& s : *v) if (s != "wsi" && s.rfind("api:", 0) && s.rfind("queue:", 0)) have.insert(s);
@@ -177,9 +185,10 @@ Coverage buildCoverage(const Vk& vk, const Tests& t) {
     c.covered.assign(have.begin(), have.end());
     std::set<std::string> coveredExt;
     for (auto& f : kFeatureStructs) for (auto& b : f.bits) if (have.count(b.first)) coveredExt.insert(f.ext);
-    for (auto& f : vk.allFeats) if (!have.count(f)) c.uncoveredFeatures.push_back(f);
+    auto skip = [&](const std::string& s) { for (auto& [n, why] : kUntestable) if (s == n) { c.untestable.push_back(s + ": " + why); return true; } return false; };
+    for (auto& f : vk.allFeats) if (!have.count(f) && !skip(f)) c.uncoveredFeatures.push_back(f);
     for (auto& e : vk.allExts) {
-        if (have.count(e) || coveredExt.count(e)) continue;
+        if (have.count(e) || coveredExt.count(e) || skip(e)) continue;
         const char* pro = ""; for (auto& [n, p] : kDeviceExts) if (e == n) pro = p;
         if (*pro) c.promotedExts.push_back(e + " -> " + pro); else c.uncoveredExts.push_back(e);
     }

@@ -5,8 +5,8 @@ on your graphics card. Play it yourself, let it play itself, or use it to stress
 
 ![Gameplay](docs/images/gameplay.gif)
 
-- 275 Vulkan tests in 12 sectors, from basic buffers to ray tracing, mesh shaders, matrix maths and full 3D scenes
-- 94 OpenCL tests in 6 sectors, from buffers and images to shared memory, SPIR-V kernels and subgroups
+- 305 Vulkan tests in 12 sectors, from basic buffers to ray tracing, mesh shaders, matrix maths and full 3D scenes
+- 101 OpenCL tests in 6 sectors, from buffers and images to shared memory, SPIR-V kernels and subgroups
 - 122 Direct3D 11 tests in 7 sectors, for feature levels 9_1 to 11_1, from buffers and blending to tessellation, command lists and 3D scenes (Windows)
 - 127 Direct3D 12 tests in 9 sectors, up to ray tracing, mesh shaders and work graphs (Windows)
 - Vendor extensions from AMD, NVIDIA, Intel, Arm and Mesa, tested when your GPU offers them
@@ -81,7 +81,7 @@ These are the Vulkan sectors. The OpenCL ones are [listed below](#opencl).
 | 8 Deep Field | 3D scenes: meshes and depth, perspective, shadow mapping, skybox | 4 |
 | 9 Dry Dock | Separate compute and transfer queues, and the less common parts of core Vulkan | 33 |
 | 10 Nova Core | All ray tracing stages, cooperative matrices, new number formats, generated commands | 17 |
-| 11 Outer Rim | Recent extensions: device address commands, pipeline binaries, feedback loops, HDR | 38 |
+| 11 Outer Rim | Recent extensions: device address commands, pipeline binaries, feedback loops, HDR, more dynamic state | 68 |
 | 12 Xenotech | Vendor extensions: AMD, NVIDIA, Intel, Mesa, Arm | 21 |
 
 No GPU supports everything, so some tests are always skipped. If you have more than one GPU, a dedicated one is chosen
@@ -97,8 +97,8 @@ cannot draw.
 | 2 Asteroid Belt | Images of every shape, samplers, formats, copies | 14 |
 | 3 Nebula | Work-groups, local memory, vectors, maths accuracy, atomics, half and double precision | 15 |
 | 4 Warp Gate | Events, callbacks, out-of-order queues, profiling, native kernels, sub-devices | 10 |
-| 5 Ion Storm | Shared virtual memory, C11 atomics, pipes, device-side queues, SPIR-V, specialization constants | 16 |
-| 6 Mothership | Subgroups, command buffers, semaphores, dot products and other extensions | 21 |
+| 5 Ion Storm | Shared virtual memory, C11 atomics, pipes, device-side queues, SPIR-V, specialization constants | 18 |
+| 6 Mothership | Subgroups, command buffers, semaphores, dot products and other extensions | 26 |
 
 A GPU is chosen before a CPU. `--device` takes part of a device's name, its number, or `cpu`; `--list` shows what your
 device supports. Install the driver for your device:
@@ -579,7 +579,7 @@ issue with the `summary.txt`.
 
 | Needs | Tests |
 |---|---|
-| A recent GPU | `float8` |
+| A recent GPU | `float8`, `dynamic_conservative` |
 | AMD | `amd_*` except `amd_buffer_marker` |
 | Arm | `arm_core_builtins` |
 | Variable rate shading tier 2 (Direct3D 12) | `shading_rate_image` |
@@ -587,13 +587,14 @@ issue with the `summary.txt`.
 `async_compute` has only run on Intel with Mesa's debug setting `ANV_QUEUE_OVERRIDE=gc=1,c=1`.
 
 `float_atomics` never ends on PoCL 5.0, the version in Ubuntu 24.04: a single `atomic_fetch_min` on a float is enough. The
-CPU threads stay busy for ever, so the run stops there. Use `--skip float_atomics` or a newer PoCL; 7.2 is fine.
+CPU threads stay busy for ever, so the run stops there. Use
+`--skip float_atomics,local_float_atomics,float_add,double_atomics` or a newer PoCL; 7.2 is fine.
 
 Wine cannot run these Direct3D 11 tests, but they pass on Windows with WARP, except as noted above: `append_consume`, `uav_counter`,
 `counter_*`, `bit_reverse`, `doubles`, `conservative_raster`, `tiled_resources`, `tile_copies` and `shared_texture`.
 
-OpenCL tests that have never run: `non_uniform_groups`, `pipes` and `device_queue`. Everything else has passed on Mesa
-(Intel HD 530) or PoCL, except `subgroup_ballot`, which has passed on Mesa.
+OpenCL tests that have never run: `non_uniform_groups`, `pipes`, `device_queue` and `command_buffer_update`. Everything else has
+passed on Mesa (Intel HD 530) or PoCL, except `subgroup_ballot`, which has passed on Mesa.
 
 ## Coverage
 Compared by name with the Vulkan 1.4.370 registry. "Covered" means used by at least one test, not every variation.
@@ -602,11 +603,12 @@ Compared by name with the Vulkan 1.4.370 registry. "Covered" means used by at le
 |---|---|
 | Core 1.0 to 1.4 feature bits | 136 of 150 |
 | Core 1.0 to 1.4 commands | 219 of 234 |
-| KHR and EXT extensions not merged into core | 94 of 166 |
+| KHR and EXT extensions not merged into core | 105 of 166 |
 | Vendor extensions | 22 of 134 |
 | Vulkan Video | 0 of 16 |
 
-`summary.txt` also lists every feature and extension your driver reports that no test uses. Not included: Vulkan Video,
+`summary.txt` also lists every feature and extension your driver reports that no test uses. These are gaps in SpacePixel, not
+faults of the driver. Entries with nothing to test, such as notes for shader tools, are listed apart. Not included: Vulkan Video,
 memory decompression, maintenance 12, and most vendor extensions.
 `hdr_metadata` can only check that presenting still works, because the metadata cannot be read back.
 

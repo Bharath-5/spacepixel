@@ -86,6 +86,8 @@ void SummarySink::print(std::FILE* f, const RunResult& r0, bool full) {
     if (full) {
         for (auto& x : r0.cov.uncoveredFeatures) p("  feature   %s\n", x.c_str());
         for (auto& x : r0.cov.uncoveredExts) p("  extension %s\n", x.c_str());
+        if (!r0.cov.untestable.empty()) p("%s", "\nReported by the driver, but with nothing to test:\n");
+        for (auto& x : r0.cov.untestable) p("  %s\n", x.c_str());
         p("%s", "\nExtensions promoted to core (exercised through core where a test exists):\n");
         for (auto& x : r0.cov.promotedExts) p("  %s\n", x.c_str());
     } else p("  (listed in summary.txt)\n");

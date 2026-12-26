@@ -38,6 +38,24 @@ kernel void k(global uint* o) { uint i = get_global_id(0); __builtin_assume(i < 
 //@ clock
 #pragma OPENCL EXTENSION cl_khr_kernel_clock : enable
 kernel void k(global uint* o) { uint i = get_global_id(0); ulong a = clock_read_device(); uint x = i; for (int j = 0; j < 200; j++) x = x * 1664525u + 1; ulong b = clock_read_device(); o[i] = a != 0 && b >= a && x != 1 ? pat(i, 0) : 0; }
+//@ clock_scopes
+#pragma OPENCL EXTENSION cl_khr_kernel_clock : enable
+kernel void k(global uint* o) { uint i = get_global_id(0); ulong a = clock_read_work_group(), c = clock_read_sub_group(); uint x = i; for (int j = 0; j < 200; j++) x = x * 1664525u + 1; ulong b = clock_read_work_group(), d = clock_read_sub_group(); o[i] = a != 0 && c != 0 && b >= a && d >= c && x != 1 ? pat(i, 0) : 0; }
+//@ fp32_local
+#pragma OPENCL EXTENSION cl_ext_float_atomics : enable
+kernel void k(global uint* o, local atomic_float* c) { uint l = get_local_id(0); if (!l) { atomic_init(&c[0], 0.0f); atomic_init(&c[1], -1e9f); atomic_init(&c[2], 1e9f); } barrier(CLK_LOCAL_MEM_FENCE); float v = (float)(l * 37 % 64) - 10; atomic_fetch_add_explicit(&c[0], l * .5f, memory_order_relaxed, memory_scope_work_group); atomic_fetch_max_explicit(&c[1], v, memory_order_relaxed, memory_scope_work_group); atomic_fetch_min_explicit(&c[2], v, memory_order_relaxed, memory_scope_work_group); barrier(CLK_LOCAL_MEM_FENCE); float s = atomic_load_explicit(&c[0], memory_order_relaxed, memory_scope_work_group), hi = atomic_load_explicit(&c[1], memory_order_relaxed, memory_scope_work_group), lo = atomic_load_explicit(&c[2], memory_order_relaxed, memory_scope_work_group); o[get_global_id(0)] = (uint)get_global_id(0) * 65536u + (uint)s + (uint)hi * 4 + (uint)-lo; }
+//@ fp32_add
+#pragma OPENCL EXTENSION cl_ext_float_atomics : enable
+kernel void k(global atomic_float* c) { atomic_fetch_add_explicit(&c[get_group_id(0)], get_local_id(0) * .5f, memory_order_relaxed, memory_scope_work_group); }
+//@ fp64_atomics
+#pragma OPENCL EXTENSION cl_khr_fp64 : enable
+#pragma OPENCL EXTENSION cl_khr_int64_base_atomics : enable
+#pragma OPENCL EXTENSION cl_khr_int64_extended_atomics : enable
+#pragma OPENCL EXTENSION cl_ext_float_atomics : enable
+#define ALL memory_order_relaxed, memory_scope_work_group
+kernel void k(global atomic_double* c, global uint* o, local atomic_double* t) { uint l = get_local_id(0), g = get_group_id(0) * 3; double v = 1099511627776.0 + l; if (!l) for (int j = 0; j < 3; j++) atomic_init(&t[j], 0.0); barrier(CLK_LOCAL_MEM_FENCE);
+  atomic_fetch_add_explicit(&c[g], v, ALL); atomic_fetch_max_explicit(&c[g + 1], v, ALL); atomic_fetch_min_explicit(&c[g + 2], -v, ALL); atomic_fetch_add_explicit(&t[0], v, ALL); atomic_fetch_max_explicit(&t[1], v, ALL); atomic_fetch_min_explicit(&t[2], -v, ALL); barrier(CLK_LOCAL_MEM_FENCE);
+  bool ok = atomic_load_explicit(&t[0], ALL) == 64 * 1099511627776.0 + 2016 && atomic_load_explicit(&t[1], ALL) == 1099511627776.0 + 63 && atomic_load_explicit(&t[2], ALL) == -1099511627776.0 - 63; o[get_global_id(0)] = ok ? pat(get_global_id(0), 0) : 0; }
 //@ float_atomics
 #pragma OPENCL EXTENSION cl_ext_float_atomics : enable
 // Each work-group has its own pair: the scope that every device supports covers one work-group only.

@@ -25,7 +25,7 @@ struct Options {
     std::string api = "vulkan", featureLevel, device, test, injectFail, injectLost, injectHang, allowFail, skip, shots, record, baseline, out = "results";
 };
 struct TestInfo { std::string id, name; int sector = 0; };
-struct Coverage { std::vector<std::string> covered, uncoveredFeatures, uncoveredExts, promotedExts; };
+struct Coverage { std::vector<std::string> covered, uncoveredFeatures, uncoveredExts, promotedExts, untestable; };
 
 // The device is unusable; the caller must destroy the backend and create a new one.
 struct DeviceLost : std::runtime_error { using runtime_error::runtime_error; };
