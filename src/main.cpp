@@ -13,6 +13,7 @@ std::unique_ptr<Renderer> createVulkanRenderer(const Options&, void* window);
 void registerOpenClBackend(BackendRegistry&, std::unique_ptr<Renderer> (*draw)(const Options&, void*));
 #ifdef _WIN32
 void registerD3D11Backend(BackendRegistry&);
+void registerD3D12Backend(BackendRegistry&);
 #endif
 static volatile std::sig_atomic_t gStop = 0;
 
@@ -27,8 +28,8 @@ static void usage() {
         "  --compare OLD NEW   compare two results folders: new failures, fixes, speed. Uses no GPU\n"
         "  --tolerance PCT     slowdown that counts as a regression (default 10)\n"
         "  --bench-seconds S   measuring time per benchmark (default 1)\n"
-        "  --api NAME          vulkan (default), opencl or d3d11 (Windows only)\n"
-        "  --device NAME       part of the name (e.g. nvidia, radeon), intel, lavapipe, cpu (OpenCL), warp (D3D11), or a device index\n"
+        "  --api NAME          vulkan (default), opencl, d3d11 or d3d12 (Windows only)\n"
+        "  --device NAME       part of the name (e.g. nvidia, radeon), intel, lavapipe, cpu (OpenCL), warp (Direct3D), or a device index\n"
         "  --feature-level L   D3D11: 9_1, 9_2, 9_3, 10_0, 10_1, 11_0 or 11_1 (default: the highest)\n"
         "  --headless          no window; implies --demo\n"
         "  --validate          enable validation layers; any error fails the active test\n"
@@ -145,9 +146,9 @@ int main(int argc, char** argv) {
         for (auto& d : {o.shots, o.record}) if (!d.empty()) std::filesystem::create_directories(d);
         BackendRegistry reg; registerVulkanBackend(reg); registerOpenClBackend(reg, createVulkanRenderer);
 #ifdef _WIN32
-        registerD3D11Backend(reg);
+        registerD3D11Backend(reg); registerD3D12Backend(reg);
 #endif
-        SdlHost host(o.headless, o.api != "d3d11");
+        SdlHost host(o.headless, o.api != "d3d11" && o.api != "d3d12");
         Runner::Factory make = [&](bool fresh) { if (fresh && host.window()) host.open(); return reg.create(o, host.window()); };
         if (o.stability > 0) { StabilityRunner st(o, make, host); int rc = st.run(); if (st.abandoned()) std::_Exit(rc); return rc; }
         if (o.bench) { BenchRunner b(o, make, host); int rc = b.run(); if (b.abandoned()) std::_Exit(rc); return rc; }

@@ -51,7 +51,7 @@ if(NOT MSVC)
   target_compile_options(opencl_backend PRIVATE -O1 -Wno-misleading-indentation)
 endif()
 
-# Direct3D 11: Windows only. The shaders are compiled at run time by d3dcompiler_47.dll, a part of Windows.
+# Direct3D 11 and 12: Windows only. The shaders are compiled at run time by d3dcompiler_47.dll, a part of Windows.
 if(WIN32)
   file(GLOB HLSL CONFIGURE_DEPENDS ${CMAKE_SOURCE_DIR}/hlsl/*.hlsl)
   add_custom_command(OUTPUT ${GEN}/hlsl_gen.cpp
@@ -60,8 +60,13 @@ if(WIN32)
   file(GLOB DXSRC CONFIGURE_DEPENDS src/backend/d3d11/*.cpp src/backend/d3d11/tests/*.cpp)
   add_library(d3d11_backend OBJECT ${DXSRC} ${GEN}/hlsl_gen.cpp)
   target_link_libraries(d3d11_backend PRIVATE core SDL3::SDL3)
+  file(GLOB DX12SRC CONFIGURE_DEPENDS src/backend/d3d12/*.cpp src/backend/d3d12/tests/*.cpp)   # uses the same shaders
+  add_library(d3d12_backend OBJECT ${DX12SRC})
+  target_link_libraries(d3d12_backend PRIVATE core SDL3::SDL3)
   if(NOT MSVC)
-    target_compile_options(d3d11_backend PRIVATE -O1 -Wno-misleading-indentation -Wno-missing-designated-field-initializers)
+    foreach(t d3d11_backend d3d12_backend)
+      target_compile_options(${t} PRIVATE -O1 -Wno-misleading-indentation -Wno-missing-designated-field-initializers)
+    endforeach()
   endif()
 endif()
 
@@ -79,7 +84,7 @@ add_executable(spacepixel src/main.cpp ${VKSRC} ${GEN}/shaders_gen.cpp ${GEN}/fe
 target_include_directories(spacepixel PRIVATE src ${GEN})
 target_link_libraries(spacepixel PRIVATE core SDL3::SDL3 volk::volk ${CMAKE_DL_LIBS} opencl_backend)
 if(WIN32)
-  target_link_libraries(spacepixel PRIVATE d3d11_backend d3d11 dxgi dxguid)
+  target_link_libraries(spacepixel PRIVATE d3d11_backend d3d12_backend d3d11 dxgi dxguid)
 endif()
 target_precompile_headers(spacepixel PRIVATE src/backend/vulkan/vk.h)
 set_source_files_properties(${GEN}/shaders_gen.cpp src/main.cpp PROPERTIES SKIP_PRECOMPILE_HEADERS ON)
