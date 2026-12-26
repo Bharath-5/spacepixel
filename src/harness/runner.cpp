@@ -1,9 +1,11 @@
 #include "harness/runner.h"
 #include "game/sectors.h"
+#include "harness/picture.h"
 #include <algorithm>
 #include <chrono>
 #include <cinttypes>
 #include <cstdlib>
+#include <filesystem>
 
 static constexpr double kTick = 1 / 60.;
 static constexpr int kMaxCatchUp = 10, kMaxRecoveries = 5, kBossTicks = 900, kBossLead = 4;
@@ -16,8 +18,10 @@ Runner::Runner(const Options& o, Factory f, Host& h) : opt_(o), make_(std::move(
     for (int i = 0; i < (int)all.size(); i++)
         if ((!o.sector || all[i].sector == o.sector) && (o.test.empty() || all[i].id == o.test)) { order_.push_back(i); res_.rec.emplace_back().info = all[i]; }
     if (order_.empty()) throw std::runtime_error("no test matches (see --list)");
-    res_.device = be_->deviceName(); res_.api = be_->apiName(); res_.cov = be_->coverage();
+    driver_ = be_->driver(); res_.device = be_->deviceName(); res_.api = be_->apiName(); res_.cov = be_->coverage();
     res_.validate = o.validate; res_.headless = o.headless; res_.seed = o.seed;
+    auto quoted = [](const std::string& s) { return s.find(' ') == s.npos ? s : '"' + s + '"'; };
+    res_.repeat = "spacepixel --api " + o.api + (o.device.empty() ? "" : " --device " + quoted(o.device)) + (o.featureLevel.empty() ? "" : " --feature-level " + o.featureLevel) + (o.validate ? " --validate" : "") + (o.headless ? " --headless" : "") + " --tests-only --test ";
     hud_.cells.assign(order_.size(), 0); hud_.demo = o.demo; hud_.device = "TESTING " + res_.api + ": " + res_.device;
 }
 int Runner::list() {
@@ -40,7 +44,7 @@ int Runner::run() {
     res_.capped = be_ && !be_->uncapped(); fillTotals();
     rep_->finish(res_);
     int rc = res_.count(Status::NotRun) ? kIncomplete : kOk;
-    for (auto& r : res_.rec) if (r.status == Status::Fail && !listed(opt_.allowFail, r.info.id)) rc = kTestFailed;
+    for (auto& r : res_.rec) if (r.status == Status::Fail && !listed(opt_.allowFail, r.info.id) && !(opt_.allowKnown && !r.known.empty())) rc = kTestFailed;
     if (!res_.fatal.empty()) rc = kError;
     exit_ = rc;
     be_.reset(); dog_.reset(); onCrash({});      // the watchdog also covers shutting the device down
@@ -151,11 +155,23 @@ void Runner::screenshot(const std::string& name) {
 }
 void Runner::finish(Status s, const std::string& d) {
     auto& r = rec(); r.status = s; r.detail = d; fps_.store(r); active_ = false;
+    auto simulated = [&](const std::string& ids) { return ids == "all" || ids == r.info.id; };
+    if ((s == Status::Pass || s == Status::Fail) && !simulated(opt_.injectFail) && !simulated(opt_.injectLost) && !simulated(opt_.injectHang)) r.known = knownFault(r.info.id, opt_.api, driver_);
     int code = s == Status::Pass ? 1 : s == Status::Fail ? 2 : 3;
     hud_.cells[(size_t)cur_] = (uint8_t)code; hud_.status = statusName(s); game_.featureEnd(code);
-    std::string tail = d.empty() ? "" : " - " + d;
+    std::string tail = d.empty() ? "" : " - " + d; if (s == Status::Fail && !r.known.empty()) tail = " [known fault: " + r.known + "]" + tail;   // first, since d can have several lines
     if (r.frames) rep_->line("[%3d/%zu] %-7s %-24s %.1f FPS, 1%% low %.1f, GPU %s ms (%d frames)%s", cur_ + 1, order_.size(), statusName(s), r.info.id.c_str(), r.fps, r.low1, msText(r.gpuMs).c_str(), r.frames, tail.c_str());
     else rep_->line("[%3d/%zu] %-7s %-24s%s", cur_ + 1, order_.size(), statusName(s), r.info.id.c_str(), tail.c_str());
+}
+void Runner::savePictures() {
+    auto& r = rec(); if (r.pictures.empty()) return;
+    auto p = drawFailure(r.pictures); auto dir = rep_->dir() + "/failures"; std::error_code e; std::filesystem::create_directory(dir, e);
+    auto save = [&](const Image& i, const char* name) {
+        auto path = dir + "/" + r.info.id + "-" + name + ".png"; auto b = png(i); std::FILE* f = std::fopen(path.c_str(), "wb");
+        bool ok = f && std::fwrite(b.data(), 1, b.size(), f) == b.size(); if (f && std::fclose(f)) ok = false;
+        if (!ok) rep_->line("WARNING: cannot write %s", path.c_str());
+    };
+    save(p.actual, "actual"); if (p.compared) save(p.expected, "expected"), save(p.difference, "difference");
 }
 bool Runner::attempt(const std::function<void()>& fn) {
     Status s = Status::Fail; std::string why;
@@ -163,8 +179,8 @@ bool Runner::attempt(const std::function<void()>& fn) {
     catch (DeviceHung& e) { finish(s, e.what()); recover(e.what(), true); return false; }
     catch (DeviceLost& e) { finish(s, e.what()); recover(e.what(), false); return false; }
     catch (SkipTest& e) { s = Status::Skip; why = e.what(); }
-    catch (std::exception& e) { why = e.what(); }
-    finish(s, why);
+    catch (std::exception& e) { why = e.what(); rec().pictures = be_->evidence(); }
+    finish(s, why); savePictures();
     try { be_->abortTest(); }                    // cleaning up after a failure can itself find a dead device
     catch (DeviceHung& e) { recover(e.what(), true); }
     catch (DeviceLost& e) { recover(e.what(), false); }

@@ -35,7 +35,7 @@ add_custom_command(OUTPUT ${GEN}/features_gen.inc
   DEPENDS ${VK_XML} ${CMAKE_SOURCE_DIR}/tools/gen_features.py VERBATIM)
 
 # API-neutral code: deliberately has no Vulkan include path or library.
-add_library(core STATIC src/game/game.cpp src/harness/harness.cpp src/harness/runner.cpp src/harness/stability.cpp src/harness/stress_pool.cpp src/harness/bench.cpp src/harness/compare.cpp src/platform.cpp src/options.cpp src/gui/plan.cpp)
+add_library(core STATIC src/game/game.cpp src/harness/harness.cpp src/harness/runner.cpp src/harness/stability.cpp src/harness/stress_pool.cpp src/harness/bench.cpp src/harness/compare.cpp src/harness/html.cpp src/harness/known.cpp src/harness/picture.cpp src/platform.cpp src/options.cpp src/gui/plan.cpp)
 target_include_directories(core PUBLIC src)
 target_link_libraries(core PUBLIC glm::glm Threads::Threads)
 
@@ -112,7 +112,7 @@ if(BUILD_TESTING)
   add_executable(gui_test tests/gui_test.cpp)
   target_link_libraries(gui_test PRIVATE gui core SDL3::SDL3)
   add_test(NAME gui COMMAND gui_test)
-  # Every feature on the software driver, one CTest entry per sector. solid_rect is a known lavapipe bug.
+  # Every feature on the software driver, one CTest entry per sector. Known driver faults are in src/harness/known.cpp.
   file(STRINGS src/game/sectors.h SECTOR_ROWS REGEX "SectorInfo{\"")
   string(REGEX MATCHALL "SectorInfo{\"" SECTOR_ROWS "${SECTOR_ROWS}")
   list(LENGTH SECTOR_ROWS SECTORS)
@@ -122,19 +122,19 @@ if(BUILD_TESTING)
     set(VALIDATE --validate)
   endif()
   foreach(S RANGE 1 ${SECTORS})
-    add_test(NAME lavapipe_sector${S} COMMAND spacepixel --device lavapipe --headless --tests-only --window-ticks 2 --sector ${S} --allow-fail solid_rect,dynamic_logic_op --out ${CMAKE_BINARY_DIR}/test-results ${VALIDATE})
+    add_test(NAME lavapipe_sector${S} COMMAND spacepixel --device lavapipe --headless --tests-only --window-ticks 2 --sector ${S} --allow-known --out ${CMAKE_BINARY_DIR}/test-results ${VALIDATE})
     set_tests_properties(lavapipe_sector${S} PROPERTIES FAIL_REGULAR_EXPRESSION "VALIDATION: ;Sanitizer")
   endforeach()
   add_test(NAME lavapipe_stability COMMAND spacepixel --device lavapipe --headless --stability 0.15 --fill-memory 3 --out ${CMAKE_BINARY_DIR}/test-results ${VALIDATE})
   set_tests_properties(lavapipe_stability PROPERTIES FAIL_REGULAR_EXPRESSION "VALIDATION: ;Sanitizer")
   add_test(NAME lavapipe_bench COMMAND spacepixel --device lavapipe --bench --bench-seconds 0.1 --out ${CMAKE_BINARY_DIR}/test-results)
-  # The same for OpenCL, on PoCL's CPU driver. The two allowed failures are PoCL bugs, see README.
+  # The same for OpenCL, on PoCL's CPU driver. Its known faults are allowed as well.
   find_file(POCL_ICD pocl.icd PATHS /etc/OpenCL/vendors)
   if(POCL_ICD)
     add_executable(opencl_env_test tests/opencl_env_test.cpp)
     target_link_libraries(opencl_env_test PRIVATE opencl_backend core SDL3::SDL3 spacepixel_cl_headers)
     add_test(NAME opencl_env COMMAND opencl_env_test)
-    add_test(NAME opencl_cpu COMMAND spacepixel --api opencl --device cpu --headless --tests-only --window-ticks 2 --allow-fail subgroup_ballot,suggested_size --out ${CMAKE_BINARY_DIR}/test-results)
+    add_test(NAME opencl_cpu COMMAND spacepixel --api opencl --device cpu --headless --tests-only --window-ticks 2 --allow-known --out ${CMAKE_BINARY_DIR}/test-results)
     add_test(NAME opencl_cpu_stability COMMAND spacepixel --api opencl --device cpu --headless --stability 0.15 --out ${CMAKE_BINARY_DIR}/test-results)
     add_test(NAME opencl_cpu_bench COMMAND spacepixel --api opencl --device cpu --bench --bench-seconds 0.1 --out ${CMAKE_BINARY_DIR}/test-results)
     set_tests_properties(opencl_cpu opencl_cpu_stability PROPERTIES FAIL_REGULAR_EXPRESSION "Sanitizer")

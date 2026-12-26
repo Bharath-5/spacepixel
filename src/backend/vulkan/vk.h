@@ -95,7 +95,7 @@ class Env {
     std::unique_ptr<Vk> sideVk_; std::unique_ptr<Env> side_;    // destroyed after this Env's own objects
     std::vector<std::function<void()>> del_; std::string err_; size_t cmds_ = 0; bool shared_;
 public:
-    Vk& vk; VkDevice dev; VkQueue queue; VkCommandPool pool{}; bool inject = false; Wsi* wsi = nullptr; VkRenderingFlags rflags = 0;
+    Vk& vk; VkDevice dev; VkQueue queue; VkCommandPool pool{}; bool inject = false; std::shared_ptr<Witness> seen = std::make_shared<Witness>(); Wsi* wsi = nullptr; VkRenderingFlags rflags = 0;
     std::function<void(VkCommandBuffer, float)> frame;   // recorded once per game frame, and once before each check
     std::function<void(float)> step;                     // CPU work / own submits, once per game frame
     std::function<void()> check;                         // inspects results produced at t = 0
@@ -141,13 +141,13 @@ public:
     void bind(VkCommandBuffer, VkPipeline, const Set* = nullptr, VkPipelineBindPoint = VK_PIPELINE_BIND_POINT_GRAPHICS);
     // --- observations. All of them are corrupted by --inject-fail, so checks must go through these ---
     std::vector<uint32_t> px(const Img&, uint32_t mip = 0, uint32_t layer = 0);
-    template <class T> std::vector<T> data(const Buf& b) { std::vector<T> v(b.size / sizeof(T)); std::memcpy(v.data(), b.map, v.size() * sizeof(T)); corrupt(v.data(), v.size() * sizeof(T)); return v; }
+    template <class T> std::vector<T> data(const Buf& b) { std::vector<T> v(b.size / sizeof(T)); std::memcpy(v.data(), b.map, v.size() * sizeof(T)); corrupt(v.data(), v.size() * sizeof(T)); seen->sawData(v.data(), sizeof(T), v.size()); return v; }
     template <class T> T obs(T v) { corrupt(&v, sizeof v); return v; }
     bool obs(bool v) { return v != inject; }
     void corrupt(void*, size_t) const;
-    void expect(bool ok, const std::string& msg) { if (!ok && err_.empty()) err_ = msg; }
-    template <class A, class B> void eq(A got, B want, const char* what) { if (!(got == (A)want)) expect(false, strf("%s: got %llu, expected %llu", what, (unsigned long long)got, (unsigned long long)want)); }
-    void near(uint32_t got, std::array<int, 4> want, const char* what, int tol = 3);
+    void expect(bool ok, const std::string& msg) { if (!ok && err_.empty()) { err_ = msg; seen->failed(); } }
+    template <class A, class B> void eq(const A& got, B want, const char* what) { bool ok = got == (A)want; if constexpr (std::is_same_v<A, uint32_t>) seen->checked(got, (A)want, ok, false); if (!ok) expect(false, strf("%s: got %llu, expected %llu", what, (unsigned long long)got, (unsigned long long)want)); }
+    void near(const uint32_t& got, std::array<int, 4> want, const char* what, int tol = 3);
     void grid(const Buf&, const std::function<uint32_t(uint32_t)>&, const char* what);   // 64x64 u32 buffer
     static void pause(int ms) { std::this_thread::sleep_for(std::chrono::milliseconds(ms)); }
     void raise();                                        // throw the first failed expectation, if any

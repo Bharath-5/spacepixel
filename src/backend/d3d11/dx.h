@@ -30,7 +30,7 @@ using Ctx = ID3D11DeviceContext*;
 
 struct Dx {
     Options opt; ComPtr<IDXGIFactory2> factory; ComPtr<IDXGIAdapter1> adapter; ComPtr<ID3D11Device> dev; ComPtr<ID3D11DeviceContext> ctx; ComPtr<ID3D11InfoQueue> info;
-    D3D_FEATURE_LEVEL fl{}; DXGI_ADAPTER_DESC1 desc{}; std::string name, driver; bool warp = false, wine = false;
+    D3D_FEATURE_LEVEL fl{}; DXGI_ADAPTER_DESC1 desc{}; std::string name, driver, layer; bool warp = false, wine = false;
     // The immediate context belongs to one thread at a time. Hold this from the first state change to the last draw.
     std::recursive_mutex lock;
     std::atomic<bool> hung{false};                               // nothing may be waited for any more, only abandoned
@@ -71,7 +71,7 @@ class Env {
     void read(ID3D11Resource*, UINT sub, const std::function<void(const D3D11_MAPPED_SUBRESOURCE&)>&, ID3D11Resource* staging);
     void corrupt(void* p, size_t n) const { if (inject) for (size_t i = 0; i < n; i++) ((uint8_t*)p)[i] ^= 0x5A; }
 public:
-    Dx& dx; ID3D11Device* dev; bool inject = false; IDXGISwapChain1* swap = nullptr;   // swap: null when headless
+    Dx& dx; ID3D11Device* dev; bool inject = false; std::shared_ptr<Witness> seen = std::make_shared<Witness>(); IDXGISwapChain1* swap = nullptr;   // swap: null when headless
     std::function<void(Ctx, float)> frame;                       // issues GPU work, once per game frame
     std::function<void()> check;                                 // compares the results of frame(0)
     explicit Env(Dx&);
@@ -106,17 +106,17 @@ public:
     void show(const Buf& b) { view_ = b.s; }                     // 4096 packed RGBA8 values
     ID3D11ShaderResourceView* view() const { return view_.Get(); }
     // --- observations. All of them are corrupted by --inject-fail, so checks must go through these ---
-    template <class T> std::vector<T> data(ID3D11Buffer* b) { D3D11_BUFFER_DESC d; b->GetDesc(&d); std::vector<T> v(d.ByteWidth / sizeof(T)); readBuffer(b, v.data(), d.ByteWidth); corrupt(v.data(), v.size() * sizeof(T)); return v; }
+    template <class T> std::vector<T> data(ID3D11Buffer* b) { D3D11_BUFFER_DESC d; b->GetDesc(&d); std::vector<T> v(d.ByteWidth / sizeof(T)); readBuffer(b, v.data(), d.ByteWidth); corrupt(v.data(), v.size() * sizeof(T)); seen->sawData(v.data(), sizeof(T), v.size()); return v; }
     template <class T> std::vector<T> data(const Buf& b) { return data<T>(b.b.Get()); }
     template <class T = uint32_t> std::vector<T> px(const Tex& t, UINT mip = 0, UINT layer = 0) {   // T: one texel; all slices of a 3D texture
-        UINT w = std::max(1u, t.w >> mip), h = std::max(1u, t.h >> mip), d = std::max(1u, t.d >> mip); std::vector<T> v((size_t)w * h * d); readTexture(t, mip, layer, v.data(), w * sizeof(T), h, d); corrupt(v.data(), v.size() * sizeof(T)); return v;
+        UINT w = std::max(1u, t.w >> mip), h = std::max(1u, t.h >> mip), d = std::max(1u, t.d >> mip); std::vector<T> v((size_t)w * h * d); readTexture(t, mip, layer, v.data(), w * sizeof(T), h, d); corrupt(v.data(), v.size() * sizeof(T)); seen->saw(v.data(), sizeof(T), w, (size_t)h * d); return v;
     }
     template <class T> T result(ID3D11Asynchronous* q) { T t{}; readQuery(q, &t, sizeof t); corrupt(&t, sizeof t); return t; }
     template <class T> T obs(T v) { corrupt(&v, sizeof v); return v; }
     bool obs(bool v) { return v != inject; }
-    void expect(bool ok, const std::string& msg) { if (!ok && err_.empty()) err_ = msg; }
-    template <class A, class B> void eq(A got, B want, const char* what) { if (!(got == (A)want)) expect(false, strf("%s: got %llu, expected %llu", what, (unsigned long long)got, (unsigned long long)want)); }
-    void close(uint32_t got, std::array<int, 4> want, const char* what, int tol = 3);   // colours, tolerance in 1/255
+    void expect(bool ok, const std::string& msg) { if (!ok && err_.empty()) { err_ = msg; seen->failed(); } }
+    template <class A, class B> void eq(const A& got, B want, const char* what) { bool ok = got == (A)want; if constexpr (std::is_same_v<A, uint32_t>) seen->checked(got, (A)want, ok, false); if (!ok) expect(false, strf("%s: got %llu, expected %llu", what, (unsigned long long)got, (unsigned long long)want)); }
+    void close(const uint32_t& got, std::array<int, 4> want, const char* what, int tol = 3);   // colours, tolerance in 1/255
     void grid(const Buf&, const std::function<uint32_t(uint32_t)>& want, const char* what);
     void grid(const Tex&, const std::function<uint32_t(uint32_t)>& want, const char* what);
     void raise() { if (!err_.empty()) throw std::runtime_error(std::exchange(err_, {})); }

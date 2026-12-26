@@ -46,6 +46,7 @@ Dx::Dx(const Options& o) : opt(o) {
         info->SetMuteDebugOutput(TRUE); info->SetMessageCountLimit(1024);
     }
     ComPtr<IDXGIDevice> dd; HR(dev.As(&dd)); ComPtr<IDXGIAdapter> da; HR(dd->GetAdapter(&da)); HR(da.As(&adapter)); HR(adapter->GetDesc1(&desc)); HR(adapter->GetParent(IID_PPV_ARGS(factory.ReleaseAndGetAddressOf()))); name = narrow(desc.Description);
+    if (wine) { static const GUID k{0xe2ef5fa5, 0xdc21, 0x4af7, {0x90, 0xc4, 0xf6, 0x7e, 0xf6, 0xa0, 0x93, 0x23}}; ComPtr<IUnknown> x; layer = SUCCEEDED(dev->QueryInterface(k, (void**)x.GetAddressOf())) ? "dxvk" : "wine"; }   // Wine has its own Direct3D, but another one may have been installed over it. Both offer an interface to their Vulkan objects.
     LARGE_INTEGER v{}; if (SUCCEEDED(adapter->CheckInterfaceSupport(__uuidof(IDXGIDevice), &v))) driver = strf("%u.%u.%u.%u", HIWORD(v.HighPart), LOWORD(v.HighPart), HIWORD(v.LowPart), LOWORD(v.LowPart));
 }
 std::string Dx::missing(const std::string& n) const {

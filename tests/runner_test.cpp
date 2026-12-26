@@ -1,5 +1,6 @@
 // Runner behaviour without a GPU: a scripted backend and a fake clock.
 #include "harness/bench.h"
+#include "harness/picture.h"
 #include "harness/stability.h"
 #include "game/sectors.h"
 #include <csignal>
@@ -14,10 +15,10 @@
 static int bad = 0;
 #define CHECK(x) do { if (!(x)) { std::printf("%s:%d: CHECK failed: %s\n", __FILE__, __LINE__, #x); bad++; } } while (0)
 
-struct Script { double costB = 1e-3; bool jitter = false; int runs = 0, measured[2] = {}; std::map<std::string, std::string> act; int creates = 0, fresh = 0, resized = 0, failCreateAt = -1, idleFailures = 0, aborts = 0, shots = 0; mutable int polls = 0; int stressFailAt = -1, stressLostAt = -1; bool stopped = false, idleJob = false; };
+struct Script { double costB = 1e-3; bool jitter = false; int runs = 0, measured[2] = {}; std::map<std::string, std::string> act; int creates = 0, fresh = 0, resized = 0, failCreateAt = -1, idleFailures = 0, aborts = 0, shots = 0; mutable int polls = 0; int stressFailAt = -1, stressLostAt = -1; bool stopped = false, idleJob = false, pictures = false; std::string driver, name; };
 struct Fake : Backend {
     Script& s; std::vector<TestInfo> t; std::string cur;
-    explicit Fake(Script& x) : s(x) { for (int k = 0; k < 12; k++) t.push_back({"t" + std::to_string(k), "T", k / 6 + 1}); }
+    explicit Fake(Script& x) : s(x) { for (int k = 0; k < 12; k++) t.push_back({"t" + std::to_string(k), "T", k / 6 + 1}); if (!s.name.empty()) t[4].id = s.name; }
     std::string deviceName() const override { return "fake <&\">"; }
     std::string deviceTag() const override { return "fake"; }
     std::string apiName() const override { return "Fake"; }
@@ -28,6 +29,8 @@ struct Fake : Backend {
     void run(const char* when) { if (cur == std::string("fail-") + when) throw std::runtime_error("boom"); if (cur == std::string("lost-") + when) throw DeviceLost("lost"); if (cur == std::string("crash-") + when) { std::fflush(nullptr); std::raise(SIGSEGV); } if (cur == std::string("hang-") + when) throw DeviceHung("hung"); if (cur == std::string("block-") + when) for (;;) std::this_thread::sleep_for(std::chrono::hours(1)); }
     void beginTest(int i) override { cur = act(i); if (cur == "skip") throw SkipTest("found late"); run("begin"); }
     void endTest() override { run("end"); cur.clear(); }
+    Driver driver() const override { return {s.driver, "1"}; }
+    Pictures evidence() override { if (!s.pictures) return {}; Witness w; w.start(); std::vector<uint32_t> v(4096, 0xff0000ffu); w.sawData(v.data(), 4, v.size()); w.checked(v[70], 0xff00ff00u, false, true); w.checked(v[71], v[71], true, true); w.failed(); return w.take(); }
     void abortTest() override { s.aborts++; bool h = cur == "fail-then-hang"; cur.clear(); if (h) throw DeviceHung("cleanup hung"); }
     double render(const DrawList&) override { if (cur == "fail-then-hang") throw std::runtime_error("boom"); if (!cur.empty()) run("render"); else if (s.idleFailures > 0) { s.idleFailures--; throw std::runtime_error("surface lost"); } return 1; }
     void resized() override { s.resized++; }
@@ -76,7 +79,36 @@ static BOut bench(Script& s, const std::string& out, const std::string& baseline
 }
 static Status st(const Out& o, int i) { return o.r.rec[(size_t)i].status; }
 
+static bool has(const std::string& t, const char* x) { return t.find(x) != t.npos; }
+static void evidence() {
+    Witness w; std::vector<uint32_t> a(4096, 5), b(256, 9), late(4096, 7); w.saw(a.data(), 4, 64, 64); CHECK(w.take().empty());        // off
+    w.start(); w.saw(a.data(), 4, 64, 64); w.saw(b.data(), 4, 16, 16); w.checked(a[65], 5, true, false); uint32_t loose = 5; w.checked(loose, 6, false, false); CHECK(w.take().empty());   // nothing failed yet
+    w.checked(a[130], 6, false, false); w.failed(); w.saw(late.data(), 4, 64, 64); auto p = w.take();
+    CHECK(p.w == 64 && p.actual[0] == 5 && p.state[65] == Pictures::Right && p.state[130] == Pictures::Wrong && p.expected[130] == 6 && p.state[0] == Pictures::Unchecked && !p.colours);   // the picture with the wrong pixel, not the last one
+    Witness l; l.start(); l.sawData(a.data(), 4, a.size()); l.sawData(b.data(), 4, b.size()); l.failed(); CHECK(l.take().w == 64 && l.take().h == 64 && !drawFailure(l.take()).compared);   // no pixel to blame: the last picture, and 256 numbers are none
+    Witness d; d.start(); d.sawData(a.data(), 8, 100); d.failed(); CHECK(d.take().empty()); Witness odd; odd.start(); odd.sawData(a.data(), 4, 100); odd.sawData(a.data(), 4, 0); odd.failed(); CHECK(odd.take().empty());
+    Witness r; r.start(); r.saw(a.data(), 4, 64, 64); r.saw(a.data(), 4, 32, 32); r.failed(); CHECK(r.take().w == 32);                   // the same memory, used again
+    auto f = drawFailure(p); CHECK(f.compared && f.difference.rgb.size() == 64 * 64 * 3 && f.difference.rgb[130 * 3] == 255 && f.difference.rgb[65 * 3 + 1] == 120 && f.difference.rgb[131 * 3] == 255 && f.difference.rgb[133 * 3] < 50);   // single points are enlarged
+    CHECK(base64("") == "" && base64("a") == "YQ==" && base64("ab") == "YWI=" && base64("abc") == "YWJj");
+    auto x = png({1, 1, {255, 0, 0}}); CHECK(x.compare(0, 8, "\x89PNG\r\n\x1a\n", 8) == 0 && x.compare(x.size() - 12, 12, std::string("\0\0\0\0IEND\xae\x42\x60\x82", 12)) == 0);
+}
+static void known() {
+    CHECK(has(knownFault("solid_rect", "vulkan", {"lavapipe", ""}, {}), "Mesa 26.3.3")); CHECK(knownFault("solid_rect", "vulkan", {"nvidia", ""}, {}).empty() && knownFault("solid_rect", "d3d11", {"lavapipe", ""}, {}).empty() && knownFault("solid_rect", "vulkan", {}, {}).empty());
+    CHECK(!knownFault("int64", "d3d12", {"warp", ""}, {20348, 64}).empty() && knownFault("int64", "d3d12", {"warp", ""}, {26100, 64}).empty());                    // fixed in a newer Windows
+    CHECK(!knownFault("atomic64_buffer", "d3d12", {"warp", ""}, {26100, 32}).empty() && knownFault("atomic64_buffer", "d3d12", {"warp", ""}, {26100, 64}).empty() && knownFault("atomic64_buffer", "d3d12", {"warp", ""}, {20348, 32}).empty());
+    CHECK(!knownFault("memory_budget", "vulkan", {"lavapipe", ""}, {26100, 32}).empty() && knownFault("memory_budget", "vulkan", {"lavapipe", ""}, {0, 32}).empty());
+    auto run = [](bool fails, bool allow, const char* inject = "") { Script s; s.driver = "nvidia"; s.name = "sliced_3d_view"; s.pictures = true; if (fails) s.act = {{s.name, "fail-end"}}; Options p; p.allowKnown = allow; p.injectFail = inject; return go(s, p); };
+    auto a = run(true, false); CHECK(a.rc == kTestFailed && a.r.known() == 1 && a.r.count(Status::Fail) == 1);
+    auto t = slurp(a.dir + "/summary.txt"), h = slurp(a.dir + "/report.html"), j = slurp(a.dir + "/results.json"); CHECK(has(t, "KNOWN") && has(t, "Known faults of this driver:") && !has(t, "ailures:\n") && has(t, "1 is known and 0 new")); CHECK(has(j, "\"known_failures\":1") && has(j, "\"known_fault\":") && has(slurp(a.dir + "/junit.xml"), "known fault of this driver: boom"));
+    CHECK(has(h, "No new failures, 1 known fault") && has(h, "Known faults of this driver") && !has(h, "New failures") && has(h, "fake &lt;&amp;&quot;&gt;") && !has(h, "fake <") && has(h, "alt=\"Difference\"") && has(h, "--api vulkan --tests-only --test sliced_3d_view"));
+    for (const char* n : {"expected", "actual", "difference"}) CHECK(std::filesystem::exists(a.dir + "/failures/sliced_3d_view-" + n + ".png"));
+    CHECK(run(true, true).rc == kOk); auto g = run(false, false); CHECK(g.rc == kOk && has(slurp(g.dir + "/summary.txt"), "did not occur") && has(slurp(g.dir + "/report.html"), "did not occur"));
+    CHECK(run(true, true, "sliced_3d_view").rc == kTestFailed);  // a simulated fault is never a known one
+    Script s; s.driver = "nvidia"; s.act = {{"t3", "fail-end"}}; Options p; p.allowKnown = true; auto o = go(s, p); CHECK(o.rc == kTestFailed && has(slurp(o.dir + "/report.html"), "1 new failure<") && !std::filesystem::exists(o.dir + "/failures"));
+}
+
 int main() {
+    evidence(); known();
     { Script s; auto o = go(s); CHECK(o.rc == kOk && o.r.count(Status::Pass) == 12 && s.resized == 1 && !o.hung); CHECK(o.r.rec[3].frames > 0); }
     { Script s; s.act = {{"t1", "unsupported"}, {"t2", "skip"}, {"t3", "fail-begin"}, {"t4", "fail-render"}, {"t5", "fail-end"}};
       auto o = go(s); CHECK(o.rc == kTestFailed); CHECK(st(o, 1) == Status::Skip && st(o, 2) == Status::Skip); for (int i : {3, 4, 5}) CHECK(st(o, i) == Status::Fail); CHECK(o.r.count(Status::Pass) == 7 && s.aborts == 4 && s.creates == 1);

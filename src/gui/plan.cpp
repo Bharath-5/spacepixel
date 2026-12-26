@@ -19,7 +19,7 @@ std::vector<std::string> Plan::args() const {
     text(mode == Mode::Bench && benchSeconds != 1, "--bench-seconds", number(benchSeconds)); text(mode == Mode::Bench, "--baseline", baseline); text(mode == Mode::Bench && !baseline.empty() && tolerance != 10, "--tolerance", number(tolerance));
     flag(canValidate() && validate, "--validate"); flag(canHide() && headless, "--headless"); flag(hasWindow() && vsync, "--vsync"); flag(canDisrupt() && disrupt, "--disrupt");
     text(game() && ticks != 120, "--window-ticks", std::to_string(ticks)); text(game() && seed != 1, "--seed", std::to_string(seed));
-    text(game(), "--skip", skip); text(game(), "--allow-fail", allowFail); text(game() || mode == Mode::Stability, "--shots", shots); text(canRecord(), "--record", record);
+    text(game(), "--skip", skip); text(game(), "--allow-fail", allowFail); flag(game() && allowKnown, "--allow-known"); text(game() || mode == Mode::Stability, "--shots", shots); text(canRecord(), "--record", record);
     text(gpuTimeout != 20, "--gpu-timeout", number(gpuTimeout)); text(true, "--out", out);
     text(true, "--inject-fail", injectFail); text(true, "--inject-lost", injectLost); text(true, "--inject-hang", injectHang);
     return a;

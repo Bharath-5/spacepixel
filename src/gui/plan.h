@@ -10,7 +10,7 @@ struct Plan {
     int sector = 0; std::string test;                            // a single test wins over a sector
     std::string jobs, benches;                                   // stability: comma-separated kinds of work; benchmark: one id
     double minutes = 5, benchSeconds = 1, tolerance = 10, gpuTimeout = 20; int fillMemory = 0, ticks = 120, seed = 1;
-    bool validate = false, headless = false, vsync = false, disrupt = false;
+    bool validate = false, headless = false, vsync = false, disrupt = false, allowKnown = false;
     std::string skip, allowFail, shots, record, out, baseline, before, now, injectFail, injectLost, injectHang;
 
     bool game() const { return mode == Mode::Play || mode == Mode::Tests || mode == Mode::Demo; }

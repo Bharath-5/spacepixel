@@ -75,20 +75,22 @@ public:
         e.blend(pSpr, [](auto& d) { auto& t = d.RenderTarget[0]; t.BlendEnable = TRUE; t.DestBlend = t.DestBlendAlpha = D3D11_BLEND_INV_SRC_ALPHA; });
     }
     ~D3D11Backend() override { load.reset(); if (abandoned) return; if (!dx.hung) try { std::lock_guard l(dx.lock); dx.ctx->ClearState(); dx.ctx->Flush(); } catch (std::exception&) {} else abandon(); }
-    std::string deviceName() const override { return strf("%s [driver %s%s]", dx.name.c_str(), dx.driver.empty() ? "unknown" : dx.driver.c_str(), dx.wine ? ", on Wine" : ""); }
+    std::string deviceName() const override { return strf("%s [driver %s%s]", dx.name.c_str(), dx.driver.empty() ? "unknown" : dx.driver.c_str(), dx.wine ? (", " + (dx.layer == "wine" ? "" : dx.layer + " ") + "on Wine").c_str() : ""); }
     std::string deviceTag() const override { return std::string("d3d11-") + (dx.warp && !dx.wine ? "warp" : dx.desc.VendorId == 0x8086 ? "intel" : dx.desc.VendorId == 0x1002 ? "amd" : dx.desc.VendorId == 0x10DE ? "nvidia" : "gpu"); }
     std::string apiName() const override { return "Direct3D 11, feature level " + dx.levelName(); }
+    Driver driver() const override { return {dx.wine ? dx.layer : dx.warp ? "warp" : "", dx.driver}; }
     bool uncapped() const override { return !screen || screen->uncapped(); }
     const std::vector<TestInfo>& tests() const override { return infos; }
     std::string skipReason(int i) override { auto l = defs[(size_t)i].level; if (dx.fl < l) return strf("needs feature level %d_%d", l >> 12, l >> 8 & 15); for (auto& n : defs[(size_t)i].need) if (auto m = dx.missing(n); !m.empty()) return m; return ""; }
     void beginTest(int i) override {
-        auto& d = defs[(size_t)i]; cur = i; dx.valClear(); env = std::make_unique<Env>(dx); env->swap = screen ? screen->chain() : nullptr; env->inject = dx.opt.injectFail == d.id || dx.opt.injectFail == "all";
+        auto& d = defs[(size_t)i]; cur = i; dx.valClear(); env = std::make_unique<Env>(dx); env->swap = screen ? screen->chain() : nullptr; env->seen->start(); env->inject = dx.opt.injectFail == d.id || dx.opt.injectFail == "all";
         d.fn(*env); env->verify(); dx.valCheck();
         if (dx.opt.injectLost == d.id) { dx.opt.injectLost.clear(); throw DeviceLost("simulated by --inject-lost"); }
         if (dx.opt.injectHang == d.id) dx.block();
         for (auto& t : timers) t.pending = false;                // no stale GPU times in the new window
     }
     void endTest() override { env->verify(); dx.valCheck(); closeTest(); dx.valCheck(); }
+    Pictures evidence() override { return env ? env->seen->take() : Pictures{}; }
     void abortTest() override { closeTest(); dx.valClear(); }
     void resized() override { if (screen) screen->resize(); }
     double render(const DrawList& d) override {

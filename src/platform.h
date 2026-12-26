@@ -17,6 +17,8 @@ double ownMemoryMB();            // Windows: least memory held by the program's 
 void shortPause();               // about 0.1 ms; an ordinary sleep takes up to 15.6 ms on Windows
 // If the program crashes, calls f with what happened and where, then ends with exit code 2. An empty f turns this off again.
 void onCrash(std::function<void(const std::string&)> f);
+int windowsBuild();              // e.g. 26100; 0 on other systems
+std::string systemName();        // name and version of the operating system, without the computer's name
 std::string programPath();       // of this program, UTF-8
 void onInputClosed(std::function<void()> f);   // calls f from another thread once the standard input ends
 void leaveOwnConsole();          // Windows: closes the console window if it was opened only for this program (double-click)

@@ -205,8 +205,19 @@ the compilation of HLSL out, while Vulkan and OpenCL time everything.
 fixes and speed. It reads normal runs and `--bench` runs. The exit code is 1 if something got worse.
 
 ## Results
-Each run creates `results/<time>-<device>/` (or `<time>-opencl-<device>`) with `run.log`, `summary.txt` and `results.json`. Normal runs also
-write `junit.xml` for CI tools.
+Each run creates `results/<time>-<device>/` (or `<time>-opencl-<device>`) with `run.log`, `summary.txt`, `results.json` and `report.html`.
+Normal runs also write `junit.xml` for CI tools.
+
+**`report.html`** shows everything on one page: the GPU, the driver, all results, and pictures of what went wrong. It is a single
+file, so you can send it to others. In the GUI, **Open report** shows it.
+
+**Pictures of failures** are also saved in the folder `failures`: what the test expected, what it got, and the difference (red: wrong,
+green: right, dark: not checked). If a test compares no single pixels, only the picture it got is saved. Crashes, hangs and tests without a
+picture have none. With more than 40 failures, the page links to the rest of the pictures in this folder, so send the whole folder then.
+
+**Known faults** of a driver are kept apart from new failures. They still count as FAIL, but the reports call them KNOWN and say what is
+wrong. If one of these tests passes, the report says that too, as the driver may have been fixed. A known fault can hide a different fault in
+the same test, so compare the message with the description.
 
 | Status | Meaning |
 |---|---|
@@ -221,7 +232,7 @@ write `junit.xml` for CI tools.
 | Exit code | Meaning |
 |---|---|
 | 0 | Nothing failed |
-| 1 | A test failed, or the stability run found a problem |
+| 1 | A test failed, or the stability run found a problem. With `--allow-known`, known faults of the driver do not count |
 | 2 | The program could not run or continue |
 | 3 | Ended early |
 
@@ -237,6 +248,7 @@ write `junit.xml` for CI tools.
 | `--devices` | List the devices of the chosen `--api` |
 | `--sector N`, `--test ID` | Run one sector or one test |
 | `--skip ID,ID` | Leave tests out, for example if your driver hangs in one |
+| `--allow-known` | Known faults of this driver do not change the exit code |
 | `--window-ticks N` | Time per feature in 1/60 s (default 120) |
 | `--headless` | No window |
 | `--disrupt` | Disturb the driver during the tests, see below |
@@ -469,7 +481,8 @@ cmake -S . -B build-asan -G Ninja -DSPACEPIXEL_SANITIZE=ON -DCMAKE_BUILD_TYPE=De
   of game time takes about 3.3 GB.
 
 ## Known driver issues
-These tests are left failing on purpose.
+These tests are left failing on purpose. The program knows them too, from the table in `src/harness/known.cpp`: if you find a new
+driver fault, add it there and here.
 
 `solid_rect` fails on lavapipe (Mesa 26.3.3). A solid rectangle whose corner starts at or past the centre
 of an RGBA8 target is written as zeros. `LP_PERF=no_rast_linear` makes it pass, which points to

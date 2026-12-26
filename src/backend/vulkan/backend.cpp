@@ -19,7 +19,7 @@ class VulkanBackend final : public Backend {
     struct Frame { VkCommandBuffer c{}; VkFence f{}; VkSemaphore acq{}; Buf spr, cube, uni, pic; Set set; bool pending = false; } fr[kFrames];
     VkQueryPool qp{}; uint32_t fi = 0;
     VkPipeline pBg{}, pCube{}, pSpr{};
-    std::string name; std::vector<uint32_t> picture;   // shown while no Vulkan test is active; empty: none
+    VkDriverId driverId{}; std::string name; std::vector<uint32_t> picture;   // shown while no Vulkan test is active; empty: none
 
     void drawScene(VkCommandBuffer c, Frame& f, const DrawList& d) {
         uint32_t ns = std::min<uint32_t>(kMaxSpr, d.sprites.size()), nc = std::min<uint32_t>(kMaxCube, d.cubes.size());
@@ -56,19 +56,20 @@ public:
         GP sp("sprite.vert", "sprite.frag", pl); sp.df = depth.d.f; sp.alpha(VK_BLEND_FACTOR_ONE, VK_BLEND_FACTOR_ONE_MINUS_SRC_ALPHA); pSpr = e.gfx(sp);
         if (vk.surf) swap = std::make_unique<Swapchain>(vk, *base, scene, win, o.vsync);
         auto dp = vk.propsOf<VkPhysicalDeviceDriverProperties>(VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_DRIVER_PROPERTIES);
-        name = strf("%s [%s %s]", vk.props.deviceName, dp.driverName, dp.driverInfo);
+        driverId = dp.driverID; name = strf("%s [%s %s]", vk.props.deviceName, dp.driverName, dp.driverInfo);
     }
     ~VulkanBackend() override { load.reset(); try { vk.idle(); } catch (std::exception&) {} }
     std::string deviceName() const override { return name; }
     std::string deviceTag() const override { return vk.props.deviceType == VK_PHYSICAL_DEVICE_TYPE_CPU ? "lavapipe" : vk.props.vendorID == 0x8086 ? "intel" : vk.props.vendorID == 0x1002 ? "amd" : vk.props.vendorID == 0x10DE ? "nvidia" : "gpu"; }
     std::string apiName() const override { return strf("Vulkan %u.%u.%u", VK_API_VERSION_MAJOR(vk.props.apiVersion), VK_API_VERSION_MINOR(vk.props.apiVersion), VK_API_VERSION_PATCH(vk.props.apiVersion)); }
+    Driver driver() const override { return {driverId == VK_DRIVER_ID_NVIDIA_PROPRIETARY ? "nvidia" : driverId == VK_DRIVER_ID_MESA_LLVMPIPE ? "lavapipe" : "", name}; }
     bool uncapped() const override { return !swap || swap->uncapped(); }
     const std::vector<TestInfo>& tests() const override { return infos; }
     std::string skipReason(int i) override { for (auto& n : defs[i].need) if (auto m = vk.missing(n); !m.empty()) return m; for (auto& n : defs[i].side) if (auto m = missingSide(vk, n); !m.empty()) return m; return ""; }
     void valCheck() { if (vk.valErrors) { std::lock_guard l(vk.valLock); auto m = strf("%d validation error(s): %.400s", vk.valErrors.load(), vk.valFirst.c_str()); vk.valErrors = 0; throw std::runtime_error(m); } }
     void beginTest(int i) override {
         cur = i; vk.valErrors = 0; vk.idle();
-        env = std::make_unique<Env>(vk); env->wsi = swap.get(); if (!defs[i].side.empty()) env->openSide(defs, defs[i].side); env->inject = vk.opt.injectFail == defs[i].id || vk.opt.injectFail == "all";
+        env = std::make_unique<Env>(vk); env->wsi = swap.get(); if (!defs[i].side.empty()) env->openSide(defs, defs[i].side); env->seen->start(); env->inject = vk.opt.injectFail == defs[i].id || vk.opt.injectFail == "all";
         env->run([&](VkCommandBuffer c) { VkClearColorValue k{{.05f, .1f, .2f, 1}}; auto r = effect.range(); vkCmdClearColorImage(c, effect.i, VK_IMAGE_LAYOUT_GENERAL, &k, 1, &r); });
         defs[i].fn(*env); env->verify(); valCheck();
         if (vk.opt.injectLost == defs[i].id) { vk.opt.injectLost.clear(); throw DeviceLost("simulated by --inject-lost"); }
@@ -82,6 +83,7 @@ public:
     }
     void closeTest() { env.reset(); cur = -1; if (*vk.hung) throw DeviceHung("GPU did not finish while the test was cleaned up"); }
     void endTest() override { env->verify(); valCheck(); closeTest(); valCheck(); }   // the second check covers teardown
+    Pictures evidence() override { return env ? env->seen->take() : Pictures{}; }
     void abortTest() override { closeTest(); vk.valErrors = 0; }
     void resized() override { if (swap) swap->invalidate(); }
     double render(const DrawList& d) override {

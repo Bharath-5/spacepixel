@@ -72,20 +72,22 @@ public:
         dx.valCheck();
     }
     ~D3D12Backend() override { load.reset(); if (dx.hung) { abandon(); return; } try { dx.wait(); } catch (std::exception&) { if (dx.hung) abandon(); } }
-    std::string deviceName() const override { return strf("%s [driver %s%s]", dx.name.c_str(), dx.driver.empty() ? "unknown" : dx.driver.c_str(), dx.wine ? ", on Wine" : ""); }
+    std::string deviceName() const override { return strf("%s [driver %s%s]", dx.name.c_str(), dx.driver.empty() ? "unknown" : dx.driver.c_str(), dx.wine ? (", " + (dx.layer == "wine" ? "" : dx.layer + " ") + "on Wine").c_str() : ""); }
     std::string deviceTag() const override { return std::string("d3d12-") + (dx.warp && !dx.wine ? "warp" : dx.desc.VendorId == 0x8086 ? "intel" : dx.desc.VendorId == 0x1002 ? "amd" : dx.desc.VendorId == 0x10DE ? "nvidia" : "gpu"); }
     std::string apiName() const override { return "Direct3D 12, feature level " + dx.levelName(); }
+    Driver driver() const override { return {dx.wine ? dx.layer : dx.warp ? "warp" : "", dx.driver}; }
     bool uncapped() const override { return !screen || screen->uncapped(); }
     const std::vector<TestInfo>& tests() const override { return infos; }
     std::string skipReason(int i) override { for (auto& n : defs[(size_t)i].need) if (auto m = dx.missing(n); !m.empty()) return m; return ""; }
     void beginTest(int i) override {
-        auto& d = defs[(size_t)i]; cur = i; dx.valClear(); env = std::make_unique<Env>(dx); env->swap = screen ? screen->chain() : nullptr; env->inject = dx.opt.injectFail == d.id || dx.opt.injectFail == "all";
+        auto& d = defs[(size_t)i]; cur = i; dx.valClear(); env = std::make_unique<Env>(dx); env->swap = screen ? screen->chain() : nullptr; env->seen->start(); env->inject = dx.opt.injectFail == d.id || dx.opt.injectFail == "all";
         d.fn(*env); env->verify(); dx.valCheck(); if (env->view().r) makeSets(*env, own, env->view());
         if (dx.opt.injectLost == d.id) { dx.opt.injectLost.clear(); throw DeviceLost("simulated by --inject-lost"); }
         if (dx.opt.injectHang == d.id) dx.block();
         for (auto& s : slots) s.timed = false;                   // no stale GPU times in the new window
     }
     void endTest() override { dx.wait(); env->verify(); dx.valCheck(); closeTest(); dx.valCheck(); }
+    Pictures evidence() override { return env ? env->seen->take() : Pictures{}; }
     void abortTest() override { closeTest(); dx.valClear(); }
     void resized() override { if (screen) screen->resize(); }
     double render(const DrawList& d) override {

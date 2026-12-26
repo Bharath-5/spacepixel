@@ -96,7 +96,7 @@ class Env {
     void arg(cl_kernel k, cl_uint i, const Local& l) { CL(clSetKernelArg(k, i, l.size, nullptr)); }
     template <class T> void arg(cl_kernel k, cl_uint i, const T& v) { static_assert(std::is_trivially_copyable_v<T>); CL(clSetKernelArg(k, i, sizeof v, &v)); }
 public:
-    Cl& cl; cl_command_queue q{}; bool inject = false;
+    Cl& cl; cl_command_queue q{}; bool inject = false; std::shared_ptr<Witness> seen = std::make_shared<Witness>();
     std::function<void(float)> frame;                            // enqueues work, once per game frame
     std::function<void()> check;                                 // compares the results of frame(0)
     explicit Env(Cl&, cl_command_queue_properties = CL_QUEUE_PROFILING_ENABLE);
@@ -134,12 +134,12 @@ public:
     bool picture(std::vector<uint32_t>&);                        // the 64x64 pixels to display, if any
 
     // --- observations. All of them are corrupted by --inject-fail, so checks must go through these ---
-    template <class T> std::vector<T> data(const Buf& b) { std::vector<T> v(b.size / sizeof(T)); read(b, v.data()); corrupt(v.data(), b.size); return v; }
+    template <class T> std::vector<T> data(const Buf& b) { std::vector<T> v(b.size / sizeof(T)); read(b, v.data()); corrupt(v.data(), b.size); seen->sawData(v.data(), sizeof(T), v.size()); return v; }
     std::vector<uint32_t> px(const Img&);                        // RGBA8 only
     template <class T> T obs(T v) { corrupt(&v, sizeof v); return v; }
     bool obs(bool v) { return v != inject; }
-    void expect(bool ok, const std::string& msg) { if (!ok && err_.empty()) err_ = msg; }
-    template <class A, class B> void eq(A got, B want, const char* what) { if (!(got == (A)want)) expect(false, strf("%s: got %llu, expected %llu", what, (unsigned long long)got, (unsigned long long)want)); }
+    void expect(bool ok, const std::string& msg) { if (!ok && err_.empty()) { err_ = msg; seen->failed(); } }
+    template <class A, class B> void eq(const A& got, B want, const char* what) { bool ok = got == (A)want; if constexpr (std::is_same_v<A, uint32_t>) seen->checked(got, (A)want, ok, false); if (!ok) expect(false, strf("%s: got %llu, expected %llu", what, (unsigned long long)got, (unsigned long long)want)); }
     void grid(const Buf&, const std::function<uint32_t(uint32_t)>& want, const char* what);
     void raise() { if (!err_.empty()) throw std::runtime_error(std::exchange(err_, {})); }
     void verify();

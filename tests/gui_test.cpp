@@ -56,17 +56,17 @@ int main(int argc, char** argv) {
         if (on(7)) p.sector = 2;
         if (on(8)) p.baseline = "b", p.tolerance = 5;
         if (on(9)) p.device = "0", p.featureLevel = "10_0", p.skip = p.allowFail = p.shots = p.out = "s";
-        if (on(10)) p.ticks = 5, p.seed = 7, p.minutes = .5, p.benchSeconds = 2, p.gpuTimeout = 9, p.injectFail = p.injectLost = p.injectHang = "all";
+        if (on(10)) p.allowKnown = true, p.ticks = 5, p.seed = 7, p.minutes = .5, p.benchSeconds = 2, p.gpuTimeout = 9, p.injectFail = p.injectLost = p.injectHang = "all";
         auto a = p.args(); auto why = p.problem(); n++; if (!why.empty()) { std::printf("%s: %s\n", commandLine("spacepixel", a).c_str(), why.c_str()); if (++bad > 5) return 1; continue; }
         for (auto& x : a) if (x.rfind("--", 0) == 0) used.insert(x);
         Options o; parseOptions(a, o); CHECK(!a.empty()); CHECK(o.api == api); CHECK(o.bench == (m == Mode::Bench)); CHECK((o.stability > 0) == (m == Mode::Stability)); CHECK(o.nogame == (m == Mode::Tests));
         CHECK(m != Mode::Play || !o.demo); CHECK(!(o.disrupt && o.headless)); CHECK(!(o.validate && o.api == "opencl")); CHECK(o.disrupt == (p.disrupt && p.canDisrupt()));
-        if (on(10) && p.game()) CHECK(o.ticks == 5 && o.seed == 7);
+        if (on(10) && p.game()) CHECK(o.ticks == 5 && o.seed == 7 && o.allowKnown);
         if (on(10)) CHECK(o.gpuTimeout == 9 && o.injectHang == "all");
     }
     // Everything the command line offers can be chosen, apart from what the GUI uses itself.
     for (const char* x : {"--play", "--demo", "--tests-only", "--stability", "--bench", "--api", "--device", "--feature-level", "--headless", "--validate", "--sector", "--test", "--seed", "--window-ticks", "--disrupt", "--vsync", "--gpu-timeout", "--out",
-        "--shots", "--record", "--skip", "--allow-fail", "--inject-fail", "--inject-lost", "--inject-hang", "--fill-memory", "--baseline", "--tolerance", "--bench-seconds"}) if (!used.count(x)) { std::printf("%s cannot be chosen\n", x); bad++; }
+        "--shots", "--record", "--skip", "--allow-fail", "--allow-known", "--inject-fail", "--inject-lost", "--inject-hang", "--fill-memory", "--baseline", "--tolerance", "--bench-seconds"}) if (!used.count(x)) { std::printf("%s cannot be chosen\n", x); bad++; }
     Plan c; c.mode = Mode::Compare; CHECK(!c.problem().empty()); c.before = "a b"; c.now = c.before; CHECK(!c.problem().empty()); c.now = "c"; CHECK(c.problem().empty()); CHECK(holds(c.args(), "--compare")); CHECK(commandLine("spacepixel", c.args()) == "spacepixel --compare \"a b\" c");
     Plan w; w.api = "vulkan"; w.out = "x"; w.mode = Mode::Stability; w.minutes = -1; CHECK(!w.problem().empty());
     std::printf("%d combinations checked, %d problems\n", n, bad); return bad != 0;

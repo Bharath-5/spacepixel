@@ -50,7 +50,7 @@ bool has(const string& s, const char* w) { return s.find(w) != string::npos; }
 
 class Gui {
     Plan p_; Child run_; std::map<string, Devices> devices_; Tests tests_; std::deque<string> log_; vector<string> runs_;
-    string dir_, search_, result_; ImVec4 resultColor_ = kText; int done_ = 0, total_ = 0, pass_ = 0, fail_ = 0, skip_ = 0; float progress_ = -1; Uint64 started_ = 0, ended_ = 0; bool onlyProblems_ = false, ran_ = false; double minutes_ = 0; Mode mode_ = Mode::Tests;
+    string dir_, report_, search_, result_; ImVec4 resultColor_ = kText; int done_ = 0, total_ = 0, pass_ = 0, fail_ = 0, known_ = 0, skip_ = 0; float progress_ = -1; Uint64 started_ = 0, ended_ = 0; bool onlyProblems_ = false, ran_ = false; double minutes_ = 0; Mode mode_ = Mode::Tests;
 
     static void label(const char* t, const char* help = nullptr) {
         ImGui::AlignTextToFramePadding(); ImGui::TextUnformatted(t); if (help) ImGui::SetItemTooltip("%s", help);
@@ -135,6 +135,7 @@ class Gui {
         check("Disturb the window", p_.disrupt, p_.canDisrupt(), "Resizes, minimizes, hides and maximizes the window and toggles full screen all the time, and recreates the device between sectors");
         if (ImGui::CollapsingHeader("More options")) {
             if (p_.game()) { number("Time per test", p_.ticks, 1, 100000, "In 1/60 seconds"); number("Seed", p_.seed, 0, 2000000000, "The same seed plays the same game"); field("Skip", p_.skip, "test, test", "Do not run these, for example because the driver hangs in them"); field("Known failures", p_.allowFail, "test, test", "These may fail without failing the run"); }
+            if (p_.game()) check("Accept known driver faults", p_.allowKnown, true, "The run counts as passed if nothing else fails");
             number("GPU timeout", p_.gpuTimeout, 1, 3600, "%.0f s", "After this long without finishing, the GPU counts as hung");
             field("Results folder", p_.out, "results", "Every run gets its own folder in here");
             if (p_.game() || p_.mode == Mode::Stability) field("Screenshots to", p_.shots, "off", "A folder for a picture of every test");
@@ -146,16 +147,17 @@ class Gui {
         }
     }
     void start() {
-        log_.clear(); dir_.clear(); result_.clear(); done_ = total_ = pass_ = fail_ = skip_ = 0; progress_ = p_.runs() ? 0.f : -1.f; minutes_ = p_.minutes; mode_ = p_.mode; ran_ = true; started_ = ended_ = SDL_GetTicks();
+        log_.clear(); dir_.clear(); result_.clear(); done_ = total_ = pass_ = fail_ = known_ = skip_ = 0; report_.clear(); progress_ = p_.runs() ? 0.f : -1.f; minutes_ = p_.minutes; mode_ = p_.mode; ran_ = true; started_ = ended_ = SDL_GetTicks();
         if (!run_.start(p_.args())) { result_ = string("Could not start: ") + SDL_GetError(); resultColor_ = kRed; }
     }
     void read(const string& l) {
         log_.push_back(l); if (log_.size() > 20000) log_.pop_front();
         if (auto i = l.rfind("results in "); i != string::npos) dir_ = l.substr(i + 11);
         if (l.rfind("Results: ", 0) == 0) dir_ = l.substr(9);
+        if (l.rfind("Report : ", 0) == 0) report_ = l.substr(9);
         if (auto i = l.find("] ["); i != string::npos) {         // "[12:00:00] [ 12/127] PASS    name"
             int a = 0, b = 0; char w[8] = {}; if (SDL_sscanf(l.c_str() + i + 3, "%d/%d] %7s", &a, &b, w) == 3 && b > 0) {
-                string s = w; bool end = true; if (s == "PASS") pass_++; else if (s == "FAIL") fail_++; else if (s == "SKIPPED") skip_++; else end = false;
+                string s = w; bool end = true; if (s == "PASS") pass_++; else if (s == "FAIL") fail_++, known_ += has(l, " [known fault: "); else if (s == "SKIPPED") skip_++; else end = false;
                 total_ = b; if (end) { done_ = pass_ + fail_ + skip_; progress_ = std::min(1.f, (float)done_ / (float)b); }
             }
         }
@@ -163,12 +165,12 @@ class Gui {
     }
     void finish() {
         ended_ = SDL_GetTicks(); int c = run_.exitCode(); bool cmp = mode_ == Mode::Compare; findRuns();
-        resultColor_ = c == 0 ? kGreen : c == 3 || c == Child::kKilled ? kAmber : kRed;
-        result_ = c == 0 ? (cmp ? "Nothing got worse" : mode_ == Mode::Bench ? "Finished" : "Passed") : c == 1 ? (cmp || mode_ == Mode::Bench ? "Something got worse or failed" : mode_ == Mode::Stability ? "Problems found" : "Some tests failed")
+        resultColor_ = c == 0 ? kGreen : (c == 1 && fail_ && fail_ == known_) || c == 3 || c == Child::kKilled ? kAmber : kRed;
+        result_ = c == 0 ? (cmp ? "Nothing got worse" : mode_ == Mode::Bench ? "Finished" : "Passed") : c == 1 ? (cmp || mode_ == Mode::Bench ? "Something got worse or failed" : mode_ == Mode::Stability ? "Problems found" : fail_ == known_ && fail_ ? "Only known faults of this driver" : "Some tests failed")
             : c == 2 ? "Stopped by an error, see the last lines" : c == 3 ? "Ended early" : c == Child::kKilled ? "Stopped by force; the report may be missing" : "The program ended without finishing, probably because the driver crashed it";
     }
-    void openFolder() {
-        std::error_code e; string f = text8(fs::absolute(fs::path(dir_), e));
+    static void open(const string& path) {
+        std::error_code e; string f = text8(fs::absolute(fs::path(path), e));
 #ifndef _WIN32
         string u = "file://"; for (unsigned char c : f) if (std::isalnum(c) || std::strchr("/-_.~", c)) u += (char)c; else { char b[4]; SDL_snprintf(b, sizeof b, "%%%02X", c); u += b; }
         f = u;
@@ -180,9 +182,10 @@ class Gui {
         ImGui::SeparatorText(run_.running() ? "Running" : "Result"); Uint64 s = ((run_.running() ? SDL_GetTicks() : ended_) - started_) / 1000;
         if (run_.running()) ImGui::TextUnformatted(run_.stopping() ? "Stopping..." : mode_ == Mode::Play ? "Playing" : "Running"); else ImGui::TextColored(resultColor_, "%s", result_.c_str());
         ImGui::SameLine(); ImGui::TextDisabled("%d:%02d", (int)(s / 60), (int)(s % 60));
-        if (total_) { ImGui::TextColored(kGreen, "%d passed", pass_); ImGui::SameLine(); ImGui::TextColored(fail_ ? kRed : kGrey, "%d failed", fail_); ImGui::SameLine(); ImGui::TextColored(skip_ ? kAmber : kGrey, "%d skipped", skip_); ImGui::SameLine(); ImGui::TextDisabled("of %d", total_); }
+        if (total_) { ImGui::TextColored(kGreen, "%d passed", pass_); ImGui::SameLine(); ImGui::TextColored(fail_ > known_ ? kRed : fail_ ? kAmber : kGrey, "%d failed", fail_); if (known_) { ImGui::SameLine(); ImGui::TextColored(kAmber, "(%d known)", known_); ImGui::SetItemTooltip("Known faults of this driver. The report describes them"); } ImGui::SameLine(); ImGui::TextColored(skip_ ? kAmber : kGrey, "%d skipped", skip_); ImGui::SameLine(); ImGui::TextDisabled("of %d", total_); }
         if (progress_ >= 0 && mode_ != Mode::Bench) ImGui::ProgressBar(progress_, {-FLT_MIN, 0});
-        ImGui::BeginDisabled(dir_.empty()); if (ImGui::Button("Open results folder")) openFolder(); ImGui::EndDisabled(); ImGui::SameLine();
+        ImGui::BeginDisabled(report_.empty()); if (ImGui::Button("Open report")) open(report_); ImGui::EndDisabled(); ImGui::SetItemTooltip("The results as one page, with pictures of the failures. You can send the file to others"); ImGui::SameLine();
+        ImGui::BeginDisabled(dir_.empty()); if (ImGui::Button("Open results folder")) open(dir_); ImGui::EndDisabled(); ImGui::SameLine();
         if (ImGui::Button("Copy output")) { string t; for (auto& l : log_) t += l + "\n"; ImGui::SetClipboardText(t.c_str()); }
         ImGui::SameLine(); ImGui::Checkbox("Only problems", &onlyProblems_);
         ImGui::BeginChild("log", {0, 0}, ImGuiChildFlags_Borders, ImGuiWindowFlags_HorizontalScrollbar);

@@ -44,6 +44,11 @@ void shortPause() {
     thread_local const struct Timer { HANDLE h = CreateWaitableTimerExA(nullptr, nullptr, 2 /* high resolution, Windows 10 1803 */, TIMER_ALL_ACCESS); ~Timer() { if (h) CloseHandle(h); } } t;
     LARGE_INTEGER d; d.QuadPart = -1000; if (t.h && SetWaitableTimer(t.h, &d, 0, nullptr, nullptr, FALSE)) WaitForSingleObject(t.h, 20); else SwitchToThread();
 }
+int windowsBuild() {             // GetVersionEx reports an old version to programs without a manifest
+    struct { ULONG size, major, minor, build, platform; WCHAR sp[128]; } v{}; v.size = sizeof v; auto nt = GetModuleHandleA("ntdll.dll"); auto fn = nt ? (LONG (WINAPI*)(void*))(void*)GetProcAddress(nt, "RtlGetVersion") : nullptr;
+    return fn && fn(&v) == 0 ? (int)v.build : 0;
+}
+std::string systemName() { auto nt = GetModuleHandleA("ntdll.dll"); return "Windows build " + std::to_string(windowsBuild()) + (nt && GetProcAddress(nt, "wine_get_version") ? " (Wine)" : ""); }
 uint64_t cpuClock() { LARGE_INTEGER t; QueryPerformanceCounter(&t); return (uint64_t)t.QuadPart; }
 std::string programPath() {
     std::wstring w(32768, 0); w.resize(GetModuleFileNameW(nullptr, w.data(), (DWORD)w.size())); std::string s((size_t)WideCharToMultiByte(CP_UTF8, 0, w.data(), (int)w.size(), nullptr, 0, nullptr, nullptr), 0);
@@ -57,6 +62,7 @@ void leaveOwnConsole() { DWORD ids[2]; if (GetConsoleProcessList(ids, 2) == 1) F
 #include <ctime>
 #include <dlfcn.h>
 #include <execinfo.h>
+#include <sys/utsname.h>
 #include <unistd.h>
 void* alignedAlloc(size_t align, size_t size) { return std::aligned_alloc(align, size); }
 void alignedFree(void* p) { std::free(p); }
@@ -79,6 +85,8 @@ void onCrash(std::function<void(const std::string&)> f) {
     crashFn = std::move(f);
 }
 void shortPause() { timespec t{0, 50000}; nanosleep(&t, nullptr); }
+int windowsBuild() { return 0; }
+std::string systemName() { utsname u{}; return uname(&u) == 0 ? std::string(u.sysname) + " " + u.release : "unknown"; }
 uint64_t cpuClock() { timespec t{}; clock_gettime(CLOCK_MONOTONIC, &t); return t.tv_sec * 1000000000ull + t.tv_nsec; }
 std::string programPath() { char b[4096]; ssize_t n = readlink("/proc/self/exe", b, sizeof b); return n > 0 ? std::string(b, (size_t)n) : ""; }
 void onInputClosed(std::function<void()> f) { std::thread([f] { char b; ssize_t n; while ((n = read(0, &b, 1)) > 0 || (n < 0 && errno == EINTR)) {} f(); }).detach(); }

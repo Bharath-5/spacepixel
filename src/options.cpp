@@ -39,6 +39,7 @@ void usage() {
         "  --record DIR        save 20 pictures per second of game time (for GIFs; FPS is not meaningful)\n"
         "  --skip IDS          do not run these tests (comma-separated), for example because the driver hangs in them\n"
         "  --allow-fail IDS    do not let these known failures (comma-separated) change the exit code\n"
+        "  --allow-known       do not let known faults of this driver change the exit code (see README)\n"
         "  --inject-fail ID    corrupt a test's readbacks ('all' for every test) to prove it can fail\n"
         "  --inject-lost ID    simulate a lost device during a test\n"
         "  --inject-hang ID    make the GPU queue wait forever during a test\n"
@@ -48,7 +49,7 @@ void usage() {
 bool parseOptions(const std::vector<std::string>& v, Options& o) {
     const std::map<std::string, std::function<void()>> flags{
         {"--play", [] {}}, {"--demo", [&] { o.demo = true; }}, {"--devices", [&] { o.devices = true; }}, {"--stop-on-eof", [&] { o.stopOnEof = true; }}, {"--headless", [&] { o.headless = o.demo = true; }}, {"--validate", [&] { o.validate = true; }},
-        {"--bench", [&] { o.bench = o.headless = true; }}, {"--list", [&] { o.list = o.headless = true; }}, {"--tests-only", [&] { o.nogame = o.demo = true; }}, {"--vsync", [&] { o.vsync = true; }}, {"--disrupt", [&] { o.disrupt = o.demo = true; }}};
+        {"--bench", [&] { o.bench = o.headless = true; }}, {"--list", [&] { o.list = o.headless = true; }}, {"--tests-only", [&] { o.nogame = o.demo = true; }}, {"--vsync", [&] { o.vsync = true; }}, {"--disrupt", [&] { o.disrupt = o.demo = true; }}, {"--allow-known", [&] { o.allowKnown = true; }}};
     const std::map<std::string, std::function<void(const std::string&)>> values{
         {"--api", [&](auto& s) { o.api = s; }}, {"--feature-level", [&](auto& s) { o.featureLevel = s; }}, {"--device", [&](auto& s) { o.device = s; }}, {"--test", [&](auto& s) { o.test = s; }}, {"--out", [&](auto& s) { o.out = s; }}, {"--shots", [&](auto& s) { o.shots = s; }}, {"--record", [&](auto& s) { o.record = s; }},
         {"--stability", [&](auto& s) { o.stability = std::stod(s); if (!(o.stability > 0 && o.stability <= 1e5)) throw std::invalid_argument(s); }},

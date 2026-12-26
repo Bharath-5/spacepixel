@@ -105,12 +105,13 @@ void Env::readTexture(const Tex& t, UINT sub, void* p, size_t row, UINT h, UINT 
     run([&](Cmd& c) { c.to(t, kFrom); D3D12_TEXTURE_COPY_LOCATION to{s.get(), D3D12_TEXTURE_COPY_TYPE_PLACED_FOOTPRINT, {}}, from{t.get(), D3D12_TEXTURE_COPY_TYPE_SUBRESOURCE_INDEX, {}}; to.PlacedFootprint = fp; from.SubresourceIndex = sub; c->CopyTextureRegion(&to, 0, 0, 0, &from, nullptr); c.to(t, was); });
     const uint8_t* m; HR12(s.r->Map(0, nullptr, (void**)&m)); for (size_t y = 0; y < (size_t)h * d; y++) std::memcpy((uint8_t*)p + y * row, m + y * fp.Footprint.RowPitch, row); D3D12_RANGE none{0, 0}; s.r->Unmap(0, &none);
 }
-void Env::close(uint32_t g, std::array<int, 4> w, const char* what, int tol) {
+void Env::close(const uint32_t& g, std::array<int, 4> w, const char* what, int tol) {
     int c[4]; bool ok = true; for (int k = 0; k < 4; k++) { c[k] = g >> (8 * k) & 255; ok &= std::abs(c[k] - w[k]) <= tol; }
-    expect(ok, strf("%s: got rgba(%d,%d,%d,%d), expected (%d,%d,%d,%d)", what, c[0], c[1], c[2], c[3], w[0], w[1], w[2], w[3]));
+    seen->checked(g, colour(w), ok, true); expect(ok, strf("%s: got rgba(%d,%d,%d,%d), expected (%d,%d,%d,%d)", what, c[0], c[1], c[2], c[3], w[0], w[1], w[2], w[3]));
 }
 void Env::compare(const std::vector<uint32_t>& v, const std::function<uint32_t(uint32_t)>& f, const char* what) {
     size_t bad = 0, first = 0; for (size_t i = 0; i < v.size(); i++) if (v[i] != f((uint32_t)i) && !bad++) first = i;
+    if (bad) for (size_t i = 0; i < v.size(); i++) { uint32_t w = f((uint32_t)i); seen->checked(v[i], w, v[i] == w, false); }
     if (bad) expect(false, strf("%s: %zu of %zu values wrong, first at %zu: 0x%08x, expected 0x%08x", what, bad, v.size(), first, v[first], f((uint32_t)first)));
 }
 void Env::verify() { raise(); if (frame) run([&](Cmd& c) { frame(c, 0); }); if (!check) throw std::logic_error("test has no check"); check(); raise(); }

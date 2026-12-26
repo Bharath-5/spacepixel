@@ -10,9 +10,12 @@
 enum class Status { NotRun, Pass, Fail, Skip };
 const char* statusName(Status);
 std::string jsonString(const std::string&);
+std::string xml(const std::string&, bool lines = false);   // escaped for XML and HTML; lines: keep line breaks
 struct Record {
     TestInfo info; Status status = Status::NotRun; std::string detail;
     double fps = 0, low1 = 0, gpuMs = -1; int frames = 0;
+    std::string known;                           // why this driver is expected to fail it, whether it did or not
+    Pictures pictures;                           // what a failed check saw
 };
 // Frame-time samples for the window in which one feature is active.
 class FpsWindow {
@@ -28,7 +31,9 @@ struct RunResult {
     std::vector<Record> rec; Coverage cov;
     std::string device, api, gameHash, fatal;    // fatal: why the run stopped, if it could not continue
     bool capped = false, validate = false, headless = false; uint64_t seed = 0; int score = 0, deaths = 0; double seconds = 0;
+    std::string repeat;                          // command that runs one test again, without the test's id at the end
     int count(Status, int sector = 0) const;
+    int known() const;                           // failures that are known faults of the driver
 };
 // Strategy: one class per output format. Add a format by adding a sink in Report's constructor.
 struct ReportSink { virtual ~ReportSink() = default; virtual const char* file() const = 0; virtual void write(std::FILE*, const RunResult&) const = 0; };
@@ -44,5 +49,6 @@ public:
     Report(const std::string& root, const std::string& tag);
     void line(const char* fmt, ...) PRINTF_LIKE(2, 3);
     void finish(const RunResult&);
+    void html(const std::string& title, const std::string& device, const std::string& api, int verdict, const std::string& result);   // report.html around the finished summary.txt
     const std::string& dir() const { return dir_; }
 };

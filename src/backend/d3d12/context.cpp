@@ -54,6 +54,7 @@ Dx::Dx(const Options& o) : opt(o) {
     D3D12_ROOT_PARAMETER p[3]{}; p[0].ParameterType = D3D12_ROOT_PARAMETER_TYPE_32BIT_CONSTANTS; p[0].Constants = {0, 0, sizeof(PC) / 4};
     p[1].ParameterType = p[2].ParameterType = D3D12_ROOT_PARAMETER_TYPE_DESCRIPTOR_TABLE; p[1].DescriptorTable = {3, v}; p[2].DescriptorTable = {1, &s};
     root = rootSignature({3, p, 0, nullptr, D3D12_ROOT_SIGNATURE_FLAG_ALLOW_INPUT_ASSEMBLER_INPUT_LAYOUT | D3D12_ROOT_SIGNATURE_FLAG_ALLOW_STREAM_OUTPUT});
+    if (wine) { static const GUID k{0x39da4e09, 0xbd1c, 0x4198, {0x9f, 0xae, 0x86, 0xbb, 0xe3, 0xbe, 0x41, 0xfd}}; ComPtr<IUnknown> x; layer = SUCCEEDED(dev->QueryInterface(k, (void**)x.GetAddressOf())) ? "vkd3d-proton" : "wine"; }   // Wine has its own Direct3D, but another one may have been installed over it. Both offer an interface to their Vulkan objects.
     LARGE_INTEGER u{}; if (SUCCEEDED(adapter->CheckInterfaceSupport(__uuidof(IDXGIDevice), &u))) driver = strf("%u.%u.%u.%u", HIWORD(u.HighPart), LOWORD(u.HighPart), HIWORD(u.LowPart), LOWORD(u.LowPart));
 }
 static ComPtr<ID3D12RootSignature> makeRoot(ID3D12Device* dev, HRESULT r, ID3DBlob* b, ID3DBlob* e) {    if (FAILED(r)) throw std::runtime_error("root signature: " + (e ? std::string((const char*)e->GetBufferPointer(), strnlen((const char*)e->GetBufferPointer(), e->GetBufferSize())) : strf("0x%08lx", (unsigned long)r)));

@@ -34,8 +34,9 @@ int StabilityRunner::run() {
 }
 int StabilityRunner::finish() {
     all_.store(res_.total); res_.capped = !be_->uncapped();
-    writeStability(stdout, res_); std::printf("Results: %s\n", rep_->dir().c_str()); std::fflush(stdout);
+    writeStability(stdout, res_); std::printf("Results: %s\nReport : %s/report.html\n", rep_->dir().c_str(), rep_->dir().c_str()); std::fflush(stdout);
     for (bool json : {false, true}) if (std::FILE* f = std::fopen((rep_->dir() + (json ? "/results.json" : "/summary.txt")).c_str(), "w")) { (json ? writeStabilityJson : writeStability)(f, res_); std::fclose(f); }
+    bool bad = !res_.problems().empty(); rep_->html("SpacePixel stability run", res_.device, res_.api, bad ? 1 : res_.finished ? 0 : 2, bad ? "Unstable: problems found" : res_.finished ? "Stable: every result was correct" : "Not finished; no problem found so far");
     return !res_.problems().empty() ? kTestFailed : res_.finished ? kOk : kIncomplete;
 }
 void StabilityRunner::loop() {

@@ -1,6 +1,8 @@
 // API-neutral contract between the game/harness and a graphics backend.
 #pragma once
+#include "backend/evidence.h"
 #include "game/drawlist.h"
+#include "harness/known.h"
 #include <functional>
 #include <map>
 #include <memory>
@@ -10,7 +12,7 @@
 
 struct Options {
     bool demo = false, headless = false, validate = false, list = false, nogame = false, vsync = false;
-    bool disrupt = false;                        // --disrupt: change the window all the time, and replace the device between sectors
+    bool disrupt = false, allowKnown = false;    // --disrupt: change the window all the time, and replace the device between sectors
     bool bench = false;                          // --bench
     bool devices = false, stopOnEof = false;     // --devices; --stop-on-eof: end the run when the standard input closes, for the GUI
     int fillMemory = 0;                          // --fill-memory: percent of the free GPU memory
@@ -47,12 +49,14 @@ struct Backend {
     virtual std::string deviceName() const = 0;
     virtual std::string deviceTag() const = 0;   // short, filesystem-safe
     virtual std::string apiName() const = 0;
+    virtual Driver driver() const { return {}; }  // which driver this is, to look up its known faults
     virtual bool uncapped() const = 0;           // presentation not limited by vsync
     virtual const std::vector<TestInfo>& tests() const = 0;
     virtual std::string skipReason(int i) = 0;   // empty when the test can run
     virtual void beginTest(int i) = 0;           // setup and first verification; throws on failure
     virtual void endTest() = 0;                  // final verification and teardown; throws on failure
     virtual void abortTest() = 0;                // teardown without verification
+    virtual Pictures evidence() { return {}; }   // after a failure and before abortTest: what the test saw. Must not use the device
     virtual double render(const DrawList&) = 0;  // returns GPU ms of a recent frame, or <0
     virtual void resized() = 0;
     virtual void screenshot(const std::string& path) = 0;

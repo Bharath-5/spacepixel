@@ -61,5 +61,6 @@ int BenchRunner::finish() {
         for (size_t i = 0; i < res_.bench.size(); i++) { auto& r = res_.bench[i]; std::fprintf(f, "{\"id\":%s,\"name\":%s,\"unit\":%s,\"rate\":%.6g,\"low\":%.6g,\"high\":%.6g,\"error\":%s,\"skipped\":%s}%s\n", jsonString(r.id).c_str(), jsonString(r.name).c_str(), jsonString(r.unit).c_str(), r.rate, r.low, r.high, jsonString(r.error).c_str(), jsonString(r.skipped).c_str(), i + 1 < res_.bench.size() ? "," : ""); }
         std::fprintf(f, "]\n}\n"); std::fclose(f);
     } else { std::fprintf(stderr, "cannot write %s/results.json\n", rep_->dir().c_str()); if (rc == kOk) rc = kError; }
-    std::printf("Results: %s\n", rep_->dir().c_str()); std::fflush(stdout); return !res_.fatal.empty() ? kError : rc ? rc : ended_ ? kIncomplete : kOk;
+    bool bad = rc || !res_.fatal.empty(); rep_->html("SpacePixel benchmark", res_.device, res_.api, bad ? 1 : ended_ ? 2 : 0, !res_.fatal.empty() ? "Stopped by an error" : bad ? "Something failed or got slower" : ended_ ? "Ended early" : base_.bench.empty() ? "Finished" : "Nothing got slower");
+    std::printf("Results: %s\nReport : %s/report.html\n", rep_->dir().c_str(), rep_->dir().c_str()); std::fflush(stdout); return !res_.fatal.empty() ? kError : rc ? rc : ended_ ? kIncomplete : kOk;
 }

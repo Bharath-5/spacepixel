@@ -17,17 +17,19 @@ public:
     std::string deviceName() const override { return strf("%s [%s %s]", cl.name.c_str(), cl.platName.c_str(), cl.driver.c_str()); }
     std::string deviceTag() const override { cl_uint v = cl.info<cl_uint>(CL_DEVICE_VENDOR_ID); return std::string("opencl-") + (cl.type & CL_DEVICE_TYPE_CPU ? "cpu" : v == 0x8086 ? "intel" : v == 0x1002 ? "amd" : v == 0x10DE ? "nvidia" : "device"); }
     std::string apiName() const override { return strf("OpenCL %d.%d", cl.version / 100, cl.version / 10 % 10); }
+    Driver driver() const override { return {cl.platName.find("Portable Computing") != std::string::npos ? "pocl" : cl.platName == "rusticl" ? "rusticl" : "", cl.driver}; }
     bool uncapped() const override { return screen->uncapped(); }
     const std::vector<TestInfo>& tests() const override { return infos; }
     std::string skipReason(int i) override { for (auto& n : defs[(size_t)i].need) if (auto m = cl.missing(n); !m.empty()) return m; return ""; }
     void beginTest(int i) override {
-        auto& d = defs[(size_t)i]; cur = i; env = std::make_unique<Env>(cl); env->inject = cl.opt.injectFail == d.id || cl.opt.injectFail == "all"; 
+        auto& d = defs[(size_t)i]; cur = i; env = std::make_unique<Env>(cl); env->seen->start(); env->inject = cl.opt.injectFail == d.id || cl.opt.injectFail == "all"; 
         cl.guard([&] { d.fn(*env); env->verify(); if (cl.opt.injectLost == d.id) { cl.simulateLost = true; throw ClError("simulated by --inject-lost"); } });   // an ordinary error, as many drivers report a fault
         if (cl.opt.injectHang == d.id) block();
     }
     // Makes the queue wait for an event nobody completes: a hang without crashing the real GPU. Deliberately never cleaned up.
     void block() { auto e = mk([&](cl_int* r) { return clCreateUserEvent(cl.ctx, r); }); CL(clEnqueueBarrierWithWaitList(env->q, 1, &e, nullptr)); }
     void endTest() override { cl.guard([&] { env->verify(); }); closeTest(); }
+    Pictures evidence() override { return env ? env->seen->take() : Pictures{}; }
     void abortTest() override { closeTest(); }
     double render(const DrawList& d) override {
         double ms = -1;

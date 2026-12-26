@@ -59,8 +59,12 @@ double Env::endFrame() {
     return ns > 0 ? ns / 1e6 : -1;
 }
 void Env::read(const Buf& b, void* p) { cl_event e; CL(clEnqueueReadBuffer(q, b.m, CL_FALSE, 0, b.size, p, 0, nullptr, &e)); CL(clFlush(q)); cl.wait(e); clReleaseEvent(e); }
-std::vector<uint32_t> Env::px(const Img& i) { std::vector<uint32_t> v(i.w * i.h); size_t o[3] = {}, r[3] = {i.w, i.h, 1}; cl_event e; CL(clEnqueueReadImage(q, i.m, CL_FALSE, o, r, 0, 0, v.data(), 0, nullptr, &e)); CL(clFlush(q)); cl.wait(e); clReleaseEvent(e); corrupt(v.data(), v.size() * 4); return v; }
+std::vector<uint32_t> Env::px(const Img& i) { std::vector<uint32_t> v(i.w * i.h); size_t o[3] = {}, r[3] = {i.w, i.h, 1}; cl_event e; CL(clEnqueueReadImage(q, i.m, CL_FALSE, o, r, 0, 0, v.data(), 0, nullptr, &e)); CL(clFlush(q)); cl.wait(e); clReleaseEvent(e); corrupt(v.data(), v.size() * 4); seen->saw(v.data(), 4, i.w, i.h); return v; }
 bool Env::picture(std::vector<uint32_t>& v) { if (!view_) return false; bool bad = std::exchange(inject, false); if (image_) v = px(Img{view_, 64, 64}); else { v.resize(4096); read(Buf{view_, 16384}, v.data()); } inject = bad; return true; }
-void Env::grid(const Buf& b, const std::function<uint32_t(uint32_t)>& f, const char* what) { auto v = data<uint32_t>(b); for (uint32_t i = 0; i < v.size(); i++) if (v[i] != f(i)) return expect(false, strf("%s: element %u is 0x%08x, expected 0x%08x", what, i, v[i], f(i))); }
+void Env::grid(const Buf& b, const std::function<uint32_t(uint32_t)>& f, const char* what) {
+    auto v = data<uint32_t>(b); bool same = true; for (uint32_t i = 0; i < v.size() && same; i++) same = v[i] == f(i);
+    if (!same) for (uint32_t i = 0; i < v.size(); i++) { uint32_t w = f(i); seen->checked(v[i], w, v[i] == w, false); }
+    for (uint32_t i = 0; i < v.size() && !same; i++) if (v[i] != f(i)) return expect(false, strf("%s: element %u is 0x%08x, expected 0x%08x", what, i, v[i], f(i)));
+}
 void Env::verify() { raise(); if (frame) { frame(0); endFrame(); } if (!check) throw std::logic_error("test has no check"); check(); raise(); }
 }

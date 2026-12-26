@@ -51,11 +51,13 @@ private:
     void renderFrame(double dt);
     void screenshot(const std::string& name);
     void finish(Status, const std::string& detail);
+    void savePictures();
     bool attempt(const std::function<void()>&);  // runs test code; errors become this test's result
     std::string skipReason(int test, const std::string& id);
     void recover(const std::string& why, bool freshWindow);
     Record& rec() { return res_.rec[(size_t)cur_]; }
 
+    Driver driver_;
     Options opt_; Factory make_; Host& host_; std::unique_ptr<Backend> be_; std::unique_ptr<Report> rep_;
     RunResult res_; std::vector<int> order_; Game game_; DrawList dl_; Hud hud_; FpsWindow fps_;
     Phase phase_ = Phase::Next; int cur_ = -1, sector_ = 0, left_ = 0, recoveries_ = 0, hudFrames_ = 0, recorded_ = 0, ticks_ = 0;

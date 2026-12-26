@@ -17,7 +17,7 @@ Env::~Env() {
     if (shared_) try { vk.idle(); } catch (std::exception&) {}         // a lost device may still be cleaned up; a hung one is abandoned
     if (!*vk.hung) for (auto i = del_.rbegin(); i != del_.rend(); ++i) (*i)();
 }
-void Env::openSide(const Tests& t, const std::vector<std::string>& f) { sideVk_ = std::make_unique<Vk>(vk, t, f); side_ = std::make_unique<Env>(*sideVk_); }
+void Env::openSide(const Tests& t, const std::vector<std::string>& f) { sideVk_ = std::make_unique<Vk>(vk, t, f); side_ = std::make_unique<Env>(*sideVk_); side_->seen = seen; }
 Buf Env::buf(VkDeviceSize size, const void* data, VkBufferUsageFlags extra, const void* next) {
     Buf b; b.size = size;
     VkBufferCreateInfo ci{VK_STRUCTURE_TYPE_BUFFER_CREATE_INFO, next}; ci.size = size;
@@ -168,14 +168,15 @@ void Env::begin(VkCommandBuffer c, const Img& i, std::array<float, 4> cl, const 
 void Env::corrupt(void* p, size_t n) const { if (inject) for (size_t i = 0; i < n; i++) ((uint8_t*)p)[i] ^= 0x5A; }
 std::vector<uint32_t> Env::px(const Img& i, uint32_t mip, uint32_t layer) {
     uint32_t w = std::max(1u, i.d.w >> mip), h = std::max(1u, i.d.h >> mip); Buf b = buf(w * h * 4); VkBufferImageCopy r{0, 0, 0, {i.a & VK_IMAGE_ASPECT_DEPTH_BIT ? (VkImageAspectFlags)VK_IMAGE_ASPECT_DEPTH_BIT : i.a, mip, layer, 1}, {}, {w, h, 1}};
-    run([&](VkCommandBuffer c) { vkCmdCopyImageToBuffer(c, i.i, VK_IMAGE_LAYOUT_GENERAL, b.b, 1, &r); }); return data<uint32_t>(b);
+    run([&](VkCommandBuffer c) { vkCmdCopyImageToBuffer(c, i.i, VK_IMAGE_LAYOUT_GENERAL, b.b, 1, &r); }); auto v = data<uint32_t>(b); seen->saw(v.data(), 4, w, h); return v;
 }
-void Env::near(uint32_t g, std::array<int, 4> w, const char* what, int tol) {
+void Env::near(const uint32_t& g, std::array<int, 4> w, const char* what, int tol) {
     int c[4]; bool ok = true; for (int k = 0; k < 4; k++) { c[k] = g >> (8 * k) & 255; ok &= std::abs(c[k] - w[k]) <= tol; }
-    expect(ok, strf("%s: got rgba(%d,%d,%d,%d), expected (%d,%d,%d,%d)", what, c[0], c[1], c[2], c[3], w[0], w[1], w[2], w[3]));
+    seen->checked(g, colour(w), ok, true); expect(ok, strf("%s: got rgba(%d,%d,%d,%d), expected (%d,%d,%d,%d)", what, c[0], c[1], c[2], c[3], w[0], w[1], w[2], w[3]));
 }
 void Env::grid(const Buf& b, const std::function<uint32_t(uint32_t)>& f, const char* what) {
     auto v = data<uint32_t>(b); uint32_t bad = 0, at = 0; for (uint32_t i = 0; i < v.size(); i++) if (v[i] != f(i) && !bad++) at = i;
+    if (bad) for (uint32_t i = 0; i < v.size(); i++) { uint32_t w = f(i); seen->checked(v[i], w, v[i] == w, false); }
     if (bad) expect(false, strf("%s: %u of %zu values wrong, first at %u: 0x%08x, expected 0x%08x", what, bad, v.size(), at, v[at], f(at)));
 }
 void Env::raise() { if (!err_.empty()) throw std::runtime_error(std::exchange(err_, {})); }

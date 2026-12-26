@@ -81,12 +81,13 @@ void Env::readTexture(const Tex& t, UINT mip, UINT layer, void* p, size_t row, U
 }
 void Env::readQuery(ID3D11Asynchronous* q, void* p, UINT n) { dx.wait(); std::lock_guard l(dx.lock); HRESULT r = S_FALSE; for (int i = 0; i < 1000 && r == S_FALSE; i++) { r = dx.ctx->GetData(q, p, n, 0); if (r == S_FALSE) Sleep(1); } HR(r); if (r != S_OK) throw std::runtime_error("query result never became available"); }
 
-void Env::close(uint32_t g, std::array<int, 4> w, const char* what, int tol) {
+void Env::close(const uint32_t& g, std::array<int, 4> w, const char* what, int tol) {
     int c[4]; bool ok = true; for (int k = 0; k < 4; k++) { c[k] = g >> (8 * k) & 255; ok &= std::abs(c[k] - w[k]) <= tol; }
-    expect(ok, strf("%s: got rgba(%d,%d,%d,%d), expected (%d,%d,%d,%d)", what, c[0], c[1], c[2], c[3], w[0], w[1], w[2], w[3]));
+    seen->checked(g, colour(w), ok, true); expect(ok, strf("%s: got rgba(%d,%d,%d,%d), expected (%d,%d,%d,%d)", what, c[0], c[1], c[2], c[3], w[0], w[1], w[2], w[3]));
 }
 void Env::compare(const std::vector<uint32_t>& v, const std::function<uint32_t(uint32_t)>& f, const char* what) {
     size_t bad = 0, first = 0; for (size_t i = 0; i < v.size(); i++) if (v[i] != f((uint32_t)i) && !bad++) first = i;
+    if (bad) for (size_t i = 0; i < v.size(); i++) { uint32_t w = f((uint32_t)i); seen->checked(v[i], w, v[i] == w, false); }
     if (bad) expect(false, strf("%s: %zu of %zu values wrong, first at %zu: 0x%08x, expected 0x%08x", what, bad, v.size(), first, v[first], f((uint32_t)first)));
 }
 void Env::grid(const Buf& b, const std::function<uint32_t(uint32_t)>& f, const char* what) { compare(data<uint32_t>(b), f, what); }
