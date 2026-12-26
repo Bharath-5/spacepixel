@@ -1,6 +1,7 @@
 // Features that were added to Direct3D 12 over the years, most of them with a newer command list interface.
 #include "backend/d3d12/tests/common.h"
 #include "backend/d3d12/newer.h"
+#include <d3d11_4.h>
 namespace d12 {
 namespace {
 template <class T> ComPtr<T> as(Cmd& c) { ComPtr<T> l; HR12(c->QueryInterface(IID_PPV_ARGS(&l))); return l; }
@@ -84,6 +85,24 @@ T.push_back({9, "shading_rate_image", "SHADING RATE IMAGE", {"sm:6.4", "vrs:2"},
     auto rates = e.tex({.f = DXGI_FORMAT_R8_UINT, .w = n, .h = n, .flags = kNone}, v.data()), i = e.target(); auto p = e.gfx(Gp("coarse", "coarse"));
     e.frame = [=, &e](Cmd& c, float) { auto l = as<ID3D12GraphicsCommandList5>(c); const D3D12_SHADING_RATE_COMBINER use[2] = {D3D12_SHADING_RATE_COMBINER_PASSTHROUGH, D3D12_SHADING_RATE_COMBINER_OVERRIDE}; c.to(rates, D3D12_RESOURCE_STATE_SHADING_RATE_SOURCE); e.begin(c, i); e.bind(c, p); e.pc(c, {}); l->RSSetShadingRate(D3D12_SHADING_RATE_1X1, use); l->RSSetShadingRateImage(rates.get()); c->DrawInstanced(3, 1, 0, 0); l->RSSetShadingRateImage(nullptr); l->RSSetShadingRate(D3D12_SHADING_RATE_1X1, nullptr); };
     e.check = [=, &e] { e.grid(i, [](uint32_t k) { return coarse(k, (k & 63) < 32 ? 1 : 2); }, "rates taken from the image"); };
+}});
+T.push_back({9, "shared_with_d3d11", "SHARED WITH DIRECT3D 11", {}, {}, [](Env& e) {   // one texture and one fence, used by both APIs in turn
+    auto h = Env::heap(D3D12_HEAP_TYPE_DEFAULT); auto d = Env::texDesc({.flags = kRtv | D3D12_RESOURCE_FLAG_ALLOW_SIMULTANEOUS_ACCESS}); Res r; r.track = std::make_shared<Res::Track>(); HR12(e.dev->CreateCommittedResource(&h, D3D12_HEAP_FLAG_SHARED, &d, kCommon, nullptr, IID_PPV_ARGS(&r.r)));
+    ComPtr<ID3D12Fence> fence; HR12(e.dev->CreateFence(0, D3D12_FENCE_FLAG_SHARED, IID_PPV_ARGS(&fence))); auto i = e.wrap(r, {}); e.show(i);
+    ComPtr<ID3D11Device> d11; ComPtr<ID3D11DeviceContext> c11; ComPtr<ID3D11Device5> dev5; ComPtr<ID3D11DeviceContext4> c4; const D3D_FEATURE_LEVEL want = D3D_FEATURE_LEVEL_11_0; HR12(D3D11CreateDevice(e.dx.adapter.Get(), D3D_DRIVER_TYPE_UNKNOWN, nullptr, 0, &want, 1, D3D11_SDK_VERSION, &d11, nullptr, &c11));
+    if (FAILED(d11.As(&dev5)) || FAILED(c11.As(&c4))) throw SkipTest("the Direct3D 11 driver has no shared fences");
+    ComPtr<ID3D11Texture2D> t11, back; ComPtr<ID3D11Fence> f11;
+    {
+        struct Handle { HANDLE h = nullptr; ~Handle() { if (h) CloseHandle(h); } } a, b; HRESULT x = e.dev->CreateSharedHandle(i.get(), nullptr, GENERIC_ALL, nullptr, &a.h); if (SUCCEEDED(x)) x = e.dev->CreateSharedHandle(fence.Get(), nullptr, GENERIC_ALL, nullptr, &b.h);
+        if (SUCCEEDED(x)) x = dev5->OpenSharedResource1(a.h, IID_PPV_ARGS(&t11)); if (SUCCEEDED(x)) x = dev5->OpenSharedFence(b.h, IID_PPV_ARGS(&f11)); if (FAILED(x) && e.dx.wine) throw SkipTest("Wine cannot share these between its Direct3D 11 and 12"); hr(x, "sharing a texture and a fence");
+    }
+    D3D11_TEXTURE2D_DESC sd{64, 64, 1, 1, DXGI_FORMAT_R8G8B8A8_UNORM, {1, 0}, D3D11_USAGE_STAGING, 0, D3D11_CPU_ACCESS_READ, 0}; HR12(d11->CreateTexture2D(&sd, nullptr, &back)); ComPtr<ID3D11RenderTargetView> rt; HR12(d11->CreateRenderTargetView(t11.Get(), nullptr, &rt)); auto p = e.gfx(Gp("quad", "color"));
+    e.frame = [=, &e](Cmd& c, float tm) { e.begin(c, i, BLUE); e.bind(c, p); quad(e, c, rect(8, 8, 40, 40, RED, 0, sway(tm))); c.to(i, kCommon); };
+    e.check = [=, &e] {
+        HR12(e.dx.queue->Signal(fence.Get(), 1)); HR12(c4->Wait(f11.Get(), 1)); c4->CopyResource(back.Get(), t11.Get()); D3D11_MAPPED_SUBRESOURCE m; HR12(c4->Map(back.Get(), 0, D3D11_MAP_READ, 0, &m)); std::vector<uint32_t> v(4096); for (size_t y = 0; y < 64; y++) std::memcpy(&v[y * 64], (const uint8_t*)m.pData + y * m.RowPitch, 256); c4->Unmap(back.Get(), 0);
+        for (uint32_t k = 0; k < 4096; k++) { uint32_t x = k & 63, y = k >> 6, w = x >= 8 && x < 40 && y >= 8 && y < 40 ? uRED : uBLUE; if (auto g = e.obs(v[k]); g != w) { e.expect(false, strf("seen by Direct3D 11 at (%u,%u): 0x%08x, expected 0x%08x", x, y, g, w)); break; } }
+        c4->ClearRenderTargetView(rt.Get(), GREEN.data()); HR12(c4->Signal(f11.Get(), 2)); c4->Flush(); HR12(e.dx.queue->Wait(fence.Get(), 2)); e.grid(i, [](uint32_t) { return uGREEN; }, "drawn by Direct3D 11, seen by Direct3D 12");
+    };
 }});
 }
 }

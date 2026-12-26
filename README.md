@@ -136,7 +136,7 @@ drawn in a simpler way, and there is no stability mode.
 | 6 Mothership | 3D scenes checked by a CPU ray caster, and the window's back buffers | 5 |
 | 7 Event Horizon | Shader model 6: wave and quad operations, 64 and 16-bit types, 64-bit atomics, descriptors picked by index, barycentrics | 22 |
 | 8 Deep Field | Mesh and amplification shaders; ray queries, ray tracing pipelines, building, updating and compacting acceleration structures | 9 |
-| 9 Dry Dock | Newer additions: enhanced barriers, sampler feedback, view instancing, GPU upload heaps, variable rate shading, root signature 1.1, dynamic depth bias and strip cut | 10 |
+| 9 Dry Dock | Newer additions: enhanced barriers, sampler feedback, view instancing, GPU upload heaps, variable rate shading, root signature 1.1, dynamic depth bias and strip cut, sharing with Direct3D 11 | 11 |
 
 You need Windows 10 or newer and a GPU with feature level 11_0. `--device warp`, `--validate`, `--stability`, `--fill-memory` and `--bench` work as
 with Direct3D 11.
@@ -521,6 +521,7 @@ Direct3D 12 on the same computer, with vkd3d-proton 3.2 and with Wine's own impl
 | `viewport_scissor` | vkd3d-proton | The same picture as with DXVK above |
 | `predication` | vkd3d-proton | Draws are left out although the value allows them |
 | `indirect_constants` | both | Root constants from an indirect buffer have no effect; vkd3d-proton needs a Vulkan extension this GPU cannot fully support |
+| `sampler_feedback` | vkd3d-proton | Also marks regions further away from a sample. WARP marks only those next to it at most |
 | `bundles`, `immediate_writes`, `render_passes`, `cached_pipeline` | Wine | No effect, or reported as not implemented |
 
 New Direct3D 12 memory is not always zero: on WARP, a program can get back pieces it used before. Microsoft only says "almost always", so this is
@@ -551,6 +552,7 @@ issue with the `summary.txt`.
 | A recent GPU | `float8` |
 | AMD | `amd_*` except `amd_buffer_marker` |
 | Arm | `arm_core_builtins` |
+| Variable rate shading tier 2 (Direct3D 12) | `shading_rate_image` |
 
 `async_compute` has only run on Intel with Mesa's debug setting `ANV_QUEUE_OVERRIDE=gc=1,c=1`.
 
@@ -592,7 +594,7 @@ Direct3D 11 has no list of extensions to compare with. Not included: video, perf
 protected content, and the newer variants of functions that are tested in their older form.
 
 Direct3D 12, not included yet: work graphs,
-sharing between devices or programs, and video.
+sharing between programs, and video.
 
 ---
 
