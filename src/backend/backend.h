@@ -10,6 +10,7 @@
 
 struct Options {
     bool demo = false, headless = false, validate = false, list = false, nogame = false, vsync = false;
+    bool disrupt = false;                        // --disrupt: change the window all the time, and replace the device between sectors
     bool bench = false;                          // --bench
     int fillMemory = 0;                          // --fill-memory: percent of the free GPU memory
     double benchSeconds = 1, tolerance = .1;     // measuring time per benchmark; how much slower than the baseline is a regression

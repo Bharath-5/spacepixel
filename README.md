@@ -206,8 +206,14 @@ write `junit.xml` for CI tools.
 | `--skip ID,ID` | Leave tests out, for example if your driver hangs in one |
 | `--window-ticks N` | Time per feature in 1/60 s (default 120) |
 | `--headless` | No window |
+| `--disrupt` | Disturb the driver during the tests, see below |
 | `--validate` | Turn on the Vulkan validation layers or the Direct3D debug layer, if installed |
 | `--help` | Everything else |
+
+`--disrupt` changes the window three times per second while the tests run: sizes from 1x1 to 1600x900, full screen, minimized,
+hidden, maximized. It also closes the device and creates a new one between sectors. All results must still be correct. With
+`--stability` only the window is disturbed, while the other threads keep working. The window flickers a lot, so do not look at it if you are
+sensitive to that. A test that needs a visible window is skipped if the window has none at that moment.
 
 ---
 

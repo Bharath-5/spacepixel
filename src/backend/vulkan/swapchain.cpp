@@ -80,13 +80,13 @@ std::vector<std::string> Swapchain::cycleModes() {
     std::vector<std::string> err;
     for (auto m : modes()) {
         if (m > VK_PRESENT_MODE_FIFO_RELAXED_KHR) continue;
-        create(m); if (stale_) { err.push_back("window has no size"); break; }
+        create(m); if (stale_) { create(mode_); throw SkipTest("the window has no size"); }
         if (VkResult r = presentOne(nullptr); !shown(r)) err.push_back(strf("mode %d: presenting returned %d", m, r));
     }
     create(mode_); return err;
 }
 void Swapchain::session(VkSwapchainCreateFlagsKHR flags, const std::function<void(VkSwapchainKHR, const Present&)>& fn) {
-    create(VK_PRESENT_MODE_FIFO_KHR, flags); if (stale_) throw std::runtime_error("window has no size");
+    create(VK_PRESENT_MODE_FIFO_KHR, flags); if (stale_) throw SkipTest("the window has no size");
     stale_ = true;                                       // whatever happens, the game continues on a fresh swapchain
     fn(sc_, [this](const void* n) { return presentOne(n); });
 }

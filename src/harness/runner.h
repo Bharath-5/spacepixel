@@ -14,7 +14,9 @@ struct Host {                                    // window, input and time
     virtual Events poll() = 0;
     virtual Input input() = 0;
     virtual double now() = 0;                    // seconds
+    virtual void disrupt(int) {}                 // --disrupt: the next change of the window, in a fixed order; negative: back to normal
 };
+constexpr int kDisruptTicks = 20;                // three changes per second
 enum ExitCode { kOk = 0, kTestFailed = 1, kError = 2, kIncomplete = 3 };
 
 // Ends the process if the main thread stops making progress. A driver call can block for ever where no
@@ -56,7 +58,7 @@ private:
 
     Options opt_; Factory make_; Host& host_; std::unique_ptr<Backend> be_; std::unique_ptr<Report> rep_;
     RunResult res_; std::vector<int> order_; Game game_; DrawList dl_; Hud hud_; FpsWindow fps_;
-    Phase phase_ = Phase::Next; int cur_ = -1, sector_ = 0, left_ = 0, recoveries_ = 0, hudFrames_ = 0, recorded_ = 0;
+    Phase phase_ = Phase::Next; int cur_ = -1, sector_ = 0, left_ = 0, recoveries_ = 0, hudFrames_ = 0, recorded_ = 0, ticks_ = 0;
     bool solo_, active_ = false, shot_ = false, bossSpawned_ = false, done_ = false, resync_ = false, hung_ = false;
     double last_ = 0, hudTime_ = 0, start_ = 0; std::atomic<int> exit_{-1};      // exit_: set once the report is written
     std::unique_ptr<Watchdog> dog_;

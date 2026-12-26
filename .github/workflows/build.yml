@@ -73,6 +73,8 @@ jobs:
           }
           foreach ($level in '9_1', '9_2', '9_3', '10_0', '10_1', '11_0', '11_1') { Check $level --feature-level $level --headless --tests-only --window-ticks 2 }
           Check window --sector 6 --tests-only --window-ticks 10
+          Check disrupt --disrupt --tests-only --window-ticks 20
+          Check disrupt-stability --disrupt --stability 0.2
           Check stability --headless --stability 0.2 --fill-memory 5
           ./build/Release/d3d11_memory_growth.exe "basic render" 4 2>&1 | Tee-Object -Variable log; if ($LASTEXITCODE) { $script:bad++; echo "::error title=reproducer::$($log -join '%0A')" } else { echo "::notice title=reproducer::$($log -join '%0A')" }
           Check bench --bench --bench-seconds 0.3
@@ -136,6 +138,8 @@ jobs:
           }
           foreach ($level in '9_1', '9_2', '9_3', '10_0', '10_1', '11_0', '11_1') { Check $level --feature-level $level --headless --tests-only --window-ticks 2 }
           Check window --sector 6 --tests-only --window-ticks 10
+          Check disrupt --disrupt --tests-only --window-ticks 20
+          Check disrupt-stability --disrupt --stability 0.2
           Check stability --headless --stability 0.2 --fill-memory 5
           Check bench --bench --bench-seconds 0.3
           exit $script:bad

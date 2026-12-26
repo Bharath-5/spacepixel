@@ -48,17 +48,18 @@ struct Fake : Backend {
     }
 };
 struct FakeHost : Host {
-    double t = 0, dt; int polls = 0, quitAt = -1;
+    double t = 0, dt; int polls = 0, quitAt = -1, disrupted = 0, last = 0;
+    void disrupt(int k) override { CHECK(k < 0 || k == disrupted); disrupted++; last = k; }
     explicit FakeHost(double d) : dt(d) {}
     Events poll() override { polls++; return {polls == quitAt, polls == 5}; }
     Input input() override { return {}; }
     double now() override { return t += dt / 2; }
 };
-struct Out { int rc; RunResult r; std::string dir; bool hung; };
+struct Out { int rc; RunResult r; std::string dir; bool hung; int disrupted, last; };
 static Out go(Script& s, Options o = {}, double dt = 1 / 50., int quitAt = -1) {
     o.demo = true; o.ticks = 20; o.out = "runner_test_results"; FakeHost h(dt); h.quitAt = quitAt;
     Runner r(o, [&](bool fresh) -> std::unique_ptr<Backend> { if (s.creates++ == s.failCreateAt) throw std::runtime_error("no device"); s.fresh += fresh; return std::make_unique<Fake>(s); }, h);
-    int rc = r.run(); return {rc, r.result(), r.reportDir(), r.hung()};
+    int rc = r.run(); return {rc, r.result(), r.reportDir(), r.hung(), h.disrupted, h.last};
 }
 struct SOut { int rc; StabilityResult r; std::string text, json; };
 static std::string slurp(const std::string&);
@@ -84,6 +85,8 @@ int main() {
     // An error between tests replaces the device and loses no results.
     { Script s; s.idleFailures = 1; auto o = go(s); CHECK(o.rc == kOk && s.creates == 2 && o.r.count(Status::Pass) == 12); }
     { Script s; s.idleFailures = 1000; auto o = go(s); CHECK(o.rc == kError && !o.r.fatal.empty()); CHECK(std::filesystem::exists(o.dir + "/summary.txt")); }
+    // --disrupt changes the window all the time, replaces the device between the two sectors, and puts the window back at the end.
+    { Script s; Options p; p.disrupt = true; auto o = go(s, p); CHECK(o.rc == kOk && s.creates == 2 && !s.fresh && o.disrupted > 20 && o.last == -1 && o.r.count(Status::Pass) == 12); Script n; CHECK(go(n).disrupted == 0 && n.creates == 1); }
     // If the device cannot be recreated, finished results are still reported.
     { Script s; s.act = {{"t9", "lost-render"}}; s.failCreateAt = 1; auto o = go(s); CHECK(o.rc == kError && o.r.count(Status::Pass) == 9 && st(o, 9) == Status::Fail && o.r.count(Status::NotRun) == 2); CHECK(slurp(o.dir + "/summary.txt").find("STOPPED BY AN ERROR: no device") != std::string::npos); }
     { Script s; auto o = go(s, {}, 1 / 50., 700); CHECK(o.rc == kIncomplete && o.r.count(Status::NotRun) > 0 && o.r.count(Status::Pass) > 0); }

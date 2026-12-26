@@ -61,6 +61,7 @@ void StabilityRunner::loop() {
 }
 // Keeps the game varied: all sectors in turn, each with a boss, and a new target every few seconds.
 void StabilityRunner::script() {
+    if (opt_.disrupt && tick_ % kDisruptTicks == 0) host_.disrupt(tick_ / kDisruptTicks);
     int k = tick_++ % kSectorTicks;
     if (k == 0) { sector_ = sector_ % kSectorCount + 1; game_.retreatBoss(); game_.startSector(sector_, warp_ = kWarpTicks); }
     if (k == kSectorTicks / 2) game_.spawnBoss();

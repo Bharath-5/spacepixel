@@ -38,6 +38,8 @@ static void usage() {
         "  --seed N            game seed (default 1)\n"
         "  --window-ticks N    length of each feature window in 1/60 s ticks (default 120)\n"
         "  --tests-only        no game time between tests (quick check, implies --demo)\n"
+        "  --disrupt           resize, minimize, hide and maximize the window and toggle full screen all the time, and\n"
+        "                      close and create the device between sectors; also works with --stability (window only)\n"
         "  --vsync             cap to the display refresh rate\n"
         "  --gpu-timeout S     seconds before a GPU that does not finish counts as hung (default 20)\n"
         "  --out DIR           results root (default ./results)\n"
@@ -54,7 +56,7 @@ static void usage() {
 static bool parse(int c, char** v, Options& o) {
     const std::map<std::string, std::function<void()>> flags{
         {"--demo", [&] { o.demo = true; }}, {"--headless", [&] { o.headless = o.demo = true; }}, {"--validate", [&] { o.validate = true; }},
-        {"--bench", [&] { o.bench = o.headless = true; }}, {"--list", [&] { o.list = o.headless = true; }}, {"--tests-only", [&] { o.nogame = o.demo = true; }}, {"--vsync", [&] { o.vsync = true; }}};
+        {"--bench", [&] { o.bench = o.headless = true; }}, {"--list", [&] { o.list = o.headless = true; }}, {"--tests-only", [&] { o.nogame = o.demo = true; }}, {"--vsync", [&] { o.vsync = true; }}, {"--disrupt", [&] { o.disrupt = o.demo = true; }}};
     const std::map<std::string, std::function<void(const std::string&)>> values{
         {"--api", [&](auto& s) { o.api = s; }}, {"--feature-level", [&](auto& s) { o.featureLevel = s; }}, {"--device", [&](auto& s) { o.device = s; }}, {"--test", [&](auto& s) { o.test = s; }}, {"--out", [&](auto& s) { o.out = s; }}, {"--shots", [&](auto& s) { o.shots = s; }}, {"--record", [&](auto& s) { o.record = s; }},
         {"--stability", [&](auto& s) { o.stability = std::stod(s); if (!(o.stability > 0 && o.stability <= 1e5)) throw std::invalid_argument(s); }},
@@ -76,6 +78,7 @@ static bool parse(int c, char** v, Options& o) {
     }
     if (o.stability > 0 && (o.sector || o.nogame || o.list || !o.record.empty())) throw std::runtime_error("--stability runs its own workload; it cannot be combined with --sector, --tests-only, --list or --record");
     if (o.bench && (o.sector || o.nogame || o.list || o.validate || o.stability > 0 || !o.record.empty())) throw std::runtime_error("--bench runs its own workload; it cannot be combined with --sector, --tests-only, --list, --validate, --stability or --record");
+    if (o.disrupt && (o.bench || o.list || !o.record.empty())) throw std::runtime_error("--disrupt cannot be combined with --bench, --list or --record");
     if (o.fillMemory && (!(o.stability > 0) || o.api == "opencl")) throw std::runtime_error("--fill-memory needs --stability, with --api vulkan or d3d11");
     if (!o.baseline.empty() && !o.bench) throw std::runtime_error("--baseline needs --bench; to compare finished runs use --compare OLD NEW");
     if (!o.featureLevel.empty() && o.api != "d3d11") throw std::runtime_error("--feature-level needs --api d3d11");
@@ -106,6 +109,25 @@ public:
         in.mx = (float)(k[SDL_SCANCODE_RIGHT] || k[SDL_SCANCODE_D]) - (float)(k[SDL_SCANCODE_LEFT] || k[SDL_SCANCODE_A]);
         in.my = (float)(k[SDL_SCANCODE_DOWN] || k[SDL_SCANCODE_S]) - (float)(k[SDL_SCANCODE_UP] || k[SDL_SCANCODE_W]);
         in.fire = k[SDL_SCANCODE_SPACE]; return in;
+    }
+    void disrupt(int step) override {
+        if (!win_) return;
+        auto size = [&](int w, int h) { SDL_SetWindowSize(win_, w, h); };   // a window manager may refuse any of this, which is fine
+        switch (step < 0 ? 12 : step % 13) {
+        case 0: return size(640, 360);
+        case 1: return size(1600, 900);
+        case 2: return size(200, 700);
+        case 3: SDL_SetWindowFullscreen(win_, true); return;
+        case 4: SDL_SetWindowFullscreen(win_, false); return;
+        case 5: SDL_MinimizeWindow(win_); return;
+        case 6: SDL_RestoreWindow(win_); return;
+        case 7: SDL_HideWindow(win_); return;
+        case 8: SDL_ShowWindow(win_); return;
+        case 9: SDL_MaximizeWindow(win_); return;
+        case 10: SDL_RestoreWindow(win_); return;
+        case 11: return size(1, 1);
+        default: SDL_SetWindowFullscreen(win_, false); SDL_ShowWindow(win_); SDL_RestoreWindow(win_); size(kW, kH);
+        }
     }
     double now() override { return std::chrono::duration<double>(std::chrono::steady_clock::now().time_since_epoch()).count(); }
 };

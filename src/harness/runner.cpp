@@ -91,6 +91,7 @@ void Runner::loop() {
     }
 }
 void Runner::tick() {
+    if (opt_.disrupt && phase_ != Phase::Victory && ++ticks_ % kDisruptTicks == 0) host_.disrupt(ticks_ / kDisruptTicks - 1);
     if (phase_ == Phase::Next) return next();
     bool elapsed = --left_ <= 0;
     switch (phase_) {
@@ -104,8 +105,9 @@ void Runner::next() {
     int n = (int)order_.size(), i = cur_ + 1;
     bool leaving = i >= n || res_.rec[(size_t)i].info.sector != sector_;
     if (leaving && !solo_ && game_.bossAlive()) return go(Phase::BossWait, kBossTicks);
-    if (i >= n) { game_.victory(); hud_.feature.clear(); return go(Phase::Victory, solo_ ? 1 : 240); }
+    if (i >= n) { game_.victory(); hud_.feature.clear(); if (opt_.disrupt) host_.disrupt(-1); return go(Phase::Victory, solo_ ? 1 : 240); }
     if (leaving) {
+        if (opt_.disrupt && sector_) { be_.reset(); be_ = make_(false); resync_ = true; rep_->line("Device closed and created again"); }
         sector_ = res_.rec[(size_t)i].info.sector; bossSpawned_ = false; hud_.feature.clear();
         rep_->line("=== Sector %d: %s ===", sector_, sectorInfo(sector_).name);
         go(Phase::Warp, solo_ ? 1 : 150); return game_.startSector(sector_, left_);
