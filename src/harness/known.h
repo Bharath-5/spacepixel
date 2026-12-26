@@ -1,4 +1,4 @@
-// Failures that are known faults of a driver, so that a report can tell them from new ones. The README describes them in detail.
+// Failures that are known faults of a driver, so that a report can tell them from new ones. docs/KNOWN-ISSUES.md describes them in detail.
 #pragma once
 #include <string>
 

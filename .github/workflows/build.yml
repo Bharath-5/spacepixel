@@ -24,14 +24,23 @@ jobs:
           curl -sSfL -o "$RUNNER_TEMP/sdk.tar.xz" https://sdk.lunarg.com/sdk/download/$SDK/linux/vulkansdk-linux-x86_64-$SDK.tar.xz
           tar -xf "$RUNNER_TEMP/sdk.tar.xz" -C "$RUNNER_TEMP"
           echo "VULKAN_SDK=$RUNNER_TEMP/$SDK/x86_64" >> "$GITHUB_ENV"
-      - run: cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Release -DSPACEPIXEL_FETCH_DEPS=ON -DCMAKE_C_COMPILER=gcc-14 -DCMAKE_CXX_COMPILER=g++-14 ${{ matrix.flags }}
+      - run: cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Release -DSPACEPIXEL_FETCH_DEPS=ON -DCMAKE_C_COMPILER=gcc-14 -DCMAKE_CXX_COMPILER=g++-14 -DCMAKE_EXE_LINKER_FLAGS="-static-libstdc++ -static-libgcc" ${{ matrix.flags }}
       - run: cmake --build build
       - run: cd build && ./runner_test && ./gui_test
       - name: OpenCL tests on PoCL
         if: matrix.arch == 'x64'
         run: |   # failed tests (code 1) are allowed, because the packaged PoCL is old; crashes, hangs and failures to start are not
-          # float atomics never end on PoCL 5.0, see "Known driver issues" in the README
+          # float atomics never end on PoCL 5.0, see docs/KNOWN-ISSUES.md
           ./build/spacepixel --api opencl --device cpu --headless --tests-only --window-ticks 2 --skip float_atomics,local_float_atomics,float_add,double_atomics || [ $? -eq 1 ]
+      - uses: actions/upload-artifact@v4
+        if: matrix.arch == 'x64'
+        with:
+          name: spacepixel-linux-x64
+          path: |
+            build/spacepixel
+            build/LICENSE-imgui.txt
+            build/licenses
+            LICENSE
   windows:
     strategy:
       fail-fast: false
@@ -63,6 +72,8 @@ jobs:
           cmake --build build --config Release --parallel 2>&1 | Tee-Object -Variable log; $code = $LASTEXITCODE
           if ($code) { echo "::error title=build::$(($log | Select-String 'error( \w+)?:|error:' | Select-Object -Unique -First 12 | ForEach-Object { "$_".Trim() }) -join '%0A')" }
           exit $code
+      - name: The program needs no Visual C++ runtime
+        run: if (Select-String -Quiet -Encoding ascii -Pattern 'VCRUNTIME140|MSVCP140' build/Release/spacepixel.exe) { echo '::error::spacepixel.exe needs the Visual C++ runtime'; exit 1 }
       - if: matrix.arch != 'arm64'
         run: cd build; .\Release\runner_test.exe; if ($LASTEXITCODE) { exit 1 }; .\Release\gui_test.exe; if ($LASTEXITCODE) { exit 1 }; .\Release\spacepixel.exe --devices --api d3d12
       - name: Direct3D 11 tests on WARP
@@ -138,7 +149,8 @@ jobs:
             build/Release/runner_test.exe
             build/Release/gui_test.exe
             build/Release/LICENSE-imgui.txt
-            README.md
+            build/licenses
+            LICENSE
       - uses: actions/upload-artifact@v4   # apart from the program, so that nobody takes them for the results of their own GPU
         if: ${{ !cancelled() && matrix.arch != 'arm64' }}
         with: { name: "github-warp-results-${{ matrix.arch }}", path: results }
@@ -194,3 +206,23 @@ jobs:
       - uses: actions/upload-artifact@v4
         if: ${{ !cancelled() }}
         with: { name: "github-warp-results-${{ matrix.arch }}-new", path: results }
+  release:   # git tag v1.2.3 && git push origin v1.2.3
+    needs: [linux, windows, windows-run]
+    if: startsWith(github.ref, 'refs/tags/v')
+    runs-on: ubuntu-24.04
+    permissions: { contents: write }
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with: { pattern: "spacepixel-*", path: in }
+      - name: Pack and publish
+        env: { GH_TOKEN: "${{ github.token }}" }
+        run: |
+          v=${GITHUB_REF_NAME#v}; grep -q "project(spacepixel VERSION $v " CMakeLists.txt || { echo "::error::the tag does not match the version in CMakeLists.txt"; exit 1; }
+          mkdir out
+          for t in windows-x64 windows-x86 windows-arm64 linux-x64; do
+            d=SpacePixel-$v-$t; mkdir $d; cp LICENSE $d/; find in/spacepixel-$t \( -name 'LICENSE-*.txt' -o -name spacepixel.exe -o -name spacepixel \) -type f -exec cp {} $d/ \;
+            case $t in windows*) test -f $d/spacepixel.exe; zip -qr out/$d.zip $d;; *) chmod +x $d/spacepixel; tar -czf out/$d.tar.gz $d;; esac
+          done
+          (cd out && sha256sum * > SHA256SUMS.txt)
+          gh release create "$GITHUB_REF_NAME" out/* --verify-tag --title "SpacePixel $v" --notes-file docs/RELEASE-NOTES.md

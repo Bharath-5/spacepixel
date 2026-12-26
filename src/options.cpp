@@ -11,6 +11,7 @@ void usage() {
         "  --quick             check every driver: all tests and a short stress run, on every API and GPU, with one report;\n"
         "                      --api or --device NAME limit it. Works with --headless, --validate, --skip and --allow-known\n"
         "  --play              play the game; ends with a report like every other run\n"
+        "  --version           print the version\n"
         "  --devices           list the devices of the chosen --api\n"
         "  --demo              play itself start to finish, print the summary and exit\n"
         "  --stability MIN     stress the GPU from several threads for MIN minutes and check every result;\n"
@@ -41,7 +42,7 @@ void usage() {
         "  --record DIR        save 20 pictures per second of game time (for GIFs; FPS is not meaningful)\n"
         "  --skip IDS          do not run these tests (comma-separated), for example because the driver hangs in them\n"
         "  --allow-fail IDS    do not let these known failures (comma-separated) change the exit code\n"
-        "  --allow-known       do not let known faults of this driver change the exit code (see README)\n"
+        "  --allow-known       do not let known faults of this driver change the exit code\n"
         "  --inject-fail ID    corrupt a test's readbacks ('all' for every test) to prove it can fail\n"
         "  --inject-lost ID    simulate a lost device during a test\n"
         "  --inject-hang ID    make the GPU queue wait forever during a test\n"
@@ -64,6 +65,7 @@ bool parseOptions(const std::vector<std::string>& v, Options& o) {
         {"--gpu-timeout", [&](auto& s) { o.gpuTimeout = std::stod(s); if (!(o.gpuTimeout > 0)) throw std::invalid_argument(s); }}};
     for (size_t i = 0; i < v.size(); i++) {
         const std::string& a = v[i];
+        if (a == "--version") { std::printf("SpacePixel %s\n", SPACEPIXEL_VERSION); return false; }
         if (a == "--help" || a == "-h") { usage(); return false; }
         if (auto f = flags.find(a); f != flags.end()) { f->second(); continue; }
         auto f = values.find(a);

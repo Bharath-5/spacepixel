@@ -1,5 +1,7 @@
 cmake_minimum_required(VERSION 3.25)
-project(spacepixel C CXX)
+cmake_policy(SET CMP0091 NEW)
+set(CMAKE_MSVC_RUNTIME_LIBRARY "MultiThreaded$<$<CONFIG:Debug>:Debug>")   # inside the program, so that it runs on a PC without Visual C++
+project(spacepixel VERSION 1.0.0 LANGUAGES C CXX)
 include(CTest)
 option(SPACEPIXEL_SANITIZE "Build with AddressSanitizer (memory errors, leaks) and UBSan" OFF)
 if(SPACEPIXEL_SANITIZE)
@@ -37,6 +39,7 @@ add_custom_command(OUTPUT ${GEN}/features_gen.inc
 # API-neutral code: deliberately has no Vulkan include path or library.
 add_library(core STATIC src/game/game.cpp src/harness/harness.cpp src/harness/runner.cpp src/harness/stability.cpp src/harness/stress_pool.cpp src/harness/bench.cpp src/harness/compare.cpp src/harness/html.cpp src/harness/quick.cpp src/harness/known.cpp src/harness/picture.cpp src/platform.cpp src/options.cpp src/gui/plan.cpp)
 target_include_directories(core PUBLIC src)
+target_compile_definitions(core PUBLIC SPACEPIXEL_VERSION="${PROJECT_VERSION}")
 target_link_libraries(core PUBLIC glm::glm Threads::Threads)
 
 # OpenCL: only headers are needed to build, the library is loaded at run time.
@@ -80,7 +83,7 @@ if(WIN32)
 endif()
 
 file(GLOB VKSRC CONFIGURE_DEPENDS src/backend/vulkan/*.cpp src/backend/vulkan/tests/*.cpp)
-# Stand-alone programs for driver bug reports, see README
+# Stand-alone programs for driver bug reports, see docs/KNOWN-ISSUES.md
 foreach(name vk_float_controls2 vk_sliced_3d_view)
   add_executable(${name} repro/${name}.cpp)
   target_link_libraries(${name} PRIVATE Vulkan::Headers ${CMAKE_DL_LIBS})
@@ -94,6 +97,13 @@ target_link_libraries(gui PRIVATE core spacepixel_imgui)
 add_executable(spacepixel src/main.cpp ${VKSRC} ${GEN}/shaders_gen.cpp ${GEN}/features_gen.inc)
 target_include_directories(spacepixel PRIVATE src ${GEN})
 target_link_libraries(spacepixel PRIVATE core SDL3::SDL3 volk::volk ${CMAKE_DL_LIBS} opencl_backend gui)
+foreach(X glm vulkan_headers volk_src)                             # with SPACEPIXEL_FETCH_DEPS, as in a release; SDL's licence asks for nothing
+  foreach(N copying.txt LICENSE.md)
+    if(EXISTS "${${X}_SOURCE_DIR}/${N}")
+      configure_file("${${X}_SOURCE_DIR}/${N}" "${CMAKE_BINARY_DIR}/licenses/LICENSE-${X}.txt" COPYONLY)
+    endif()
+  endforeach()
+endforeach()
 add_custom_command(TARGET spacepixel POST_BUILD COMMAND ${CMAKE_COMMAND} -E copy_if_different ${imgui_SOURCE_DIR}/LICENSE.txt $<TARGET_FILE_DIR:spacepixel>/LICENSE-imgui.txt)   # its licence must come with the program
 if(WIN32)
   target_link_libraries(spacepixel PRIVATE d3d11_backend d3d12_backend d3d11 dxgi dxguid)

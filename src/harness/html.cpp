@@ -27,7 +27,7 @@ void head(std::FILE* f, const std::string& title, const std::string& device, con
 void row(std::FILE* f, const char* k, const std::string& v) { put(f, std::string("<dt>") + k + "</dt><dd>" + xml(v) + "</dd>\n"); }
 void where(std::FILE* f, const std::string& device, const std::string& api) {
     char d[40]; std::time_t t = std::time(nullptr); std::strftime(d, sizeof d, "%Y-%m-%d %H:%M", std::localtime(&t));
-    row(f, "Device", device); row(f, "API", api); row(f, "System", systemName() + ", " + std::to_string(sizeof(void*) * 8) + "-bit program"); row(f, "Date", d);
+    row(f, "Device", device); row(f, "API", api); row(f, "System", systemName() + ", " + std::to_string(sizeof(void*) * 8) + "-bit program, SpacePixel " SPACEPIXEL_VERSION); row(f, "Date", d);
 }
 void failure(std::FILE* f, const RunResult& r0, const Record& r, int& shown) {
     put(f, "<div class=\"card\" id=\"" + xml(r.info.id) + "\"><h3>" + xml(r.info.id) + "</h3>\n<p class=\"dim\">" + xml(r.info.name) + "</p>\n<p>" + xml(r.detail) + "</p>\n");
@@ -87,7 +87,7 @@ void writeQuickHtml(std::FILE* f, const QuickResult& r) {
     auto colour = [](QuickState s) { return s == QuickState::Good ? "good" : s == QuickState::Bad ? "bad" : s == QuickState::Missing ? "skip" : "known"; };
     auto v = verdict(r); char d[40]; std::time_t t = std::time(nullptr); std::strftime(d, sizeof d, "%Y-%m-%d %H:%M", std::localtime(&t));
     head(f, "SpacePixel quick check", systemName(), colour(v), verdictText(v));
-    row(f, "System", systemName() + ", " + std::to_string(sizeof(void*) * 8) + "-bit program"); row(f, "Date", d); row(f, "Time", number(r.seconds) + " s");
+    row(f, "System", systemName() + ", " + std::to_string(sizeof(void*) * 8) + "-bit program, SpacePixel " SPACEPIXEL_VERSION); row(f, "Date", d); row(f, "Time", number(r.seconds) + " s");
     put(f, "</dl>\n<div class=\"wide\"><table><thead><tr><th>API</th><th>Device</th><th>Part</th><th>Result</th></tr></thead><tbody>\n");
     for (auto& p : r.parts) put(f, "<tr><td>" + xml(p.api) + "</td><td>" + xml(p.device) + "</td><td>" + (p.folder.empty() ? xml(p.what) : "<a href=\"" + xml(p.folder) + "/report.html\">" + xml(p.what) + "</a>") + "</td><td class=\"" + colour(p.state) + "\">" + xml(p.text) + "</td></tr>\n");
     put(f, "</tbody></table></div>\n<p class=\"dim\">The links open the full reports, if this page is still in its folder. A check without problems does not prove that a driver has none.</p>\n");
