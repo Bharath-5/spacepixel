@@ -436,9 +436,12 @@ Two Vulkan tests fail on NVIDIA (RTX 3050 Laptop GPU, drivers 610.91 and 621.47,
 without validation errors. We found no rule of the specification that the tests break, but NVIDIA has not confirmed either
 fault. `repro/vk_float_controls2.cpp` and `repro/vk_sliced_3d_view.cpp` are small stand-alone programs for them:
 
-- `float_controls2`: `(x + 2^24) - 2^24` returns `x`, although the shader forbids simplifying it.
-- `sliced_3d_view`: pixels written through a sliced view of a 3D image land in the wrong place. The value for pixel (0, 8)
-  turns up at (16, 0).
+- `float_controls2`: `(x + 2^24) - 2^24` returns `x`, although both operations are decorated with `FPFastMathMode None`,
+  which forbids simplifying it. It also happens if 2^24 comes from a buffer. With the execution mode `FPFastMathDefault None`
+  instead of the decorations, the results are correct.
+- `sliced_3d_view`: pixels written through a sliced view of a 3D image land in the wrong place, and partly in slices
+  outside the view. In an image with 4 slices, views of 1 or 2 slices are wrong and views of 3 or 4 are correct. All the
+  numbers fit a driver that takes the block depth from `sliceCount` instead of from the depth of the image.
 
 Direct3D 11 stability runs on the same NVIDIA GPU use more and more memory: private memory grew from 691 to 1515 MB in 15
 minutes, with no sign of levelling off and no wrong results. The program's own data stayed at 10 MB or less, so the memory is

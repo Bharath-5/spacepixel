@@ -2,7 +2,7 @@
 //
 // A compute shader calculates (x + 2^24) - 2^24 for x = 0 ... 4095 in 32-bit floats. x + 2^24 cannot hold an odd x, so the
 // result must be rounded to a neighbouring even number. FPFastMathMode None forbids the compiler to reorder or simplify the
-// two operations, but NVIDIA returns x itself. Three shaders ask for this in different ways:
+// two operations, but NVIDIA returns x itself for the two decorated shaders. Only the default mode works. Three shaders ask for this:
 //   decorated    both operations are decorated with FPFastMathMode None
 //   default mode the entry point has the execution mode FPFastMathDefault None instead
 //   from buffer  like "decorated", but 2^24 is read from a buffer, so the compiler cannot know the value

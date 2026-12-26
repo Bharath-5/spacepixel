@@ -2,7 +2,9 @@
 //
 // A compute shader writes to slice 0 of a storage view of a 64 x 64 x 4 RGBA8 image. The view starts at slice sliceOffset
 // and has sliceCount slices, so the pixels must appear in slice sliceOffset of the image. On NVIDIA they appear in the wrong
-// places for a view of slice 2 alone. Each pixel holds its own coordinates, which shows where it should have been.
+// places, partly in other slices, for views of 1 or 2 slices; views of 3 or 4 slices are correct. Each pixel holds its own
+// coordinates, which shows where it should have been. All the numbers fit a driver that takes the block depth of the memory
+// layout from sliceCount (rounded up to a power of two) instead of from the depth of the image.
 // The first line uses a normal view of the whole image, for comparison.
 //
 // Build:  cl /std:c++17 /O2 /EHsc /I"%VULKAN_SDK%\Include" vk_sliced_3d_view.cpp
