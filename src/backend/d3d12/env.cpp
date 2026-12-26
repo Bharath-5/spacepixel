@@ -81,6 +81,7 @@ Pso Env::cs(const std::string& n, ID3D12RootSignature* r) { auto c = dx.code(n +
 Pso Env::gfx(const Gp& g, ID3D12RootSignature* r) {
     auto d = g.d; std::vector<uint8_t> c[5]; d.pRootSignature = r ? r : dx.root.Get(); const std::string* n[5] = {&g.vs, &g.ps, &g.gs, &g.hs, &g.ds}; const char* stage[5] = {".vs", ".ps", ".gs", ".hs", ".ds"}; D3D12_SHADER_BYTECODE* to[5] = {&d.VS, &d.PS, &d.GS, &d.HS, &d.DS};
     for (int i = 0; i < 5; i++) if (!n[i]->empty()) { c[i] = dx.code(*n[i] + stage[i]); *to[i] = {c[i].data(), c[i].size()}; }
+    if (!g.psCode.empty()) d.PS = {g.psCode.data(), g.psCode.size()};
     d.InputLayout = {g.il.data(), (UINT)g.il.size()}; if (!g.so.empty()) d.StreamOutput = {g.so.data(), (UINT)g.so.size(), g.strides.data(), (UINT)g.strides.size(), d.StreamOutput.RasterizedStream};
     Pso p; HR12(dev->CreateGraphicsPipelineState(&d, IID_PPV_ARGS(&p))); return p;
 }

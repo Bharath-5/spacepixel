@@ -27,6 +27,7 @@ spacepixel --demo            # it plays itself, prints a summary and exits
 spacepixel --stability 5     # stress the GPU for 5 minutes
 spacepixel --api opencl      # the same game, testing OpenCL (works with the options above)
 spacepixel --api d3d11       # the same game, drawn with and testing Direct3D 11 (Windows)
+spacepixel --api d3d12       # the same for Direct3D 12
 ```
 On Linux the program is `./build/spacepixel`. With Visual Studio it is `build\Release\spacepixel.exe`.
 
@@ -122,6 +123,21 @@ drawn in a simpler way, and there is no stability mode.
 
 `--device warp` uses Microsoft's software renderer instead of a GPU. That happens by itself if no graphics driver is installed. `--validate` turns on the Direct3D debug layer, which is the optional Windows feature "Graphics Tools".
 
+## Direct3D 12
+`--api d3d12` is also part of the Windows program, and draws the game itself. It is newer than the other backends and still growing.
+
+| Sector | What it tests | Tests |
+|---|---|---|
+| 1 Launch Bay | Buffers, copies, root signatures, descriptors, placed and aliased memory, fences, bundles | 17 |
+| 2 Asteroid Belt | Drawing, blending, depth, stencil, multiple targets, multisampling, indirect commands | 12 |
+| 3 Nebula | Samplers, mip levels, arrays, cubes, 3D, compressed textures, formats, texture copies | 16 |
+| 4 Warp Gate | Compute, atomics, maths accuracy, geometry and tessellation shaders, stream output, pixel shader writes | 19 |
+| 5 Ion Storm | Compute and copy queues, recording on several threads, queries, render passes, saved pipelines, residency, reserved resources | 16 |
+| 6 Mothership | 3D scenes checked by a CPU ray caster, and the window's back buffers | 5 |
+
+You need Windows 10 or newer and a GPU with feature level 11_0. `--device warp`, `--validate`, `--stability`, `--fill-memory` and `--bench` work as
+with Direct3D 11. Shaders are shader model 5; ray tracing, mesh shaders and shader model 6 are not tested yet.
+
 ## Stability mode
 `spacepixel --stability MINUTES` runs the game for that long while several threads (4 to 8, depending on your CPU)
 use the same Vulkan device at once. Fractions work too, such as `0.5`. The threads rotate through five jobs:
@@ -196,7 +212,7 @@ write `junit.xml` for CI tools.
 ## Useful options
 | Option | Effect |
 |---|---|
-| `--api NAME` | `vulkan` (default), `opencl` or `d3d11` |
+| `--api NAME` | `vulkan` (default), `opencl`, `d3d11` or `d3d12` |
 | `--device NAME` | Choose a GPU by part of its name or its number; `lavapipe` is Mesa's CPU driver on Linux |
 | `--bench` | Measure speed, see [Performance mode](#performance-mode) |
 | `--compare OLD NEW` | Compare two results folders, for example of two driver versions |
@@ -304,6 +320,7 @@ the implementation: Wine's own (`wined3d`), or [DXVK](https://github.com/doitsuj
 tools/wine.sh wined3d build-win/spacepixel.exe --api d3d11 --demo
 DXVK=/path/to/dxvk tools/wine.sh dxvk build-win/spacepixel.exe --api d3d11 --demo
 ```
+For Direct3D 12, `dxvk` also uses [vkd3d-proton](https://github.com/HansKristian-Work/vkd3d-proton/releases), unpacked in the folder `VKD3D`.
 Tests whose shaders Wine's compiler cannot build yet are skipped there. With Microsoft's compiler that would be a failure.
 
 ## Problems
@@ -330,7 +347,8 @@ main.cpp ── Runner (normal run) or StabilityRunner (--stability)
               └── Backend   draws the DrawList, runs tests, provides stress load
                     ├── Vulkan: context, swapchain, renderer, Env, tests, stress
                     ├── OpenCL: context, Env, tests, stress; draws through the Vulkan renderer
-                    └── Direct3D 11: context, renderer, Env, tests, stress (Windows only)
+                    ├── Direct3D 11: context, renderer, Env, tests, stress (Windows only)
+                    └── Direct3D 12: the same, with its own Env; shares the HLSL shaders
 ```
 | Path | Contents |
 |---|---|
@@ -340,6 +358,7 @@ main.cpp ── Runner (normal run) or StabilityRunner (--stability)
 | `src/backend/vulkan` | `context` (device), `swapchain`, `backend` (renderer), `env` (what a test may use), `stress`, `tests/` |
 | `src/backend/opencl` | `context` (loading, device choice), `env`, `stress`, `tests/`. Drawing goes through the small `Renderer` interface |
 | `src/backend/d3d11` | `context` (device), `backend` (renderer and window), `env`, `stress`, `tests/` |
+| `src/backend/d3d12` | The same for Direct3D 12. `Cmd` in `dx12.h` tracks resource states and records barriers |
 | `src/backend/raycast.h` | The CPU ray caster that makes the reference pictures of the 3D tests |
 | `src/platform.*` | The few operating system differences |
 | `shaders/*.glsl` | Shader bundles, split at `//@ name.stage` and compiled at build time. `.spvasm` sections are SPIR-V |
@@ -394,7 +413,16 @@ T.push_back({4, "my_test", "MY FEATURE", {"doubles"}, {}, [](Env& e) {
 Needs are the words listed in `Dx::missing`. After the function you can name the lowest feature level (`L9_1` to `L10_1`; 11_0
 if left out). Shaders for level 9 have names that start with `old_` and cannot use integers.
 
-**A sector:** add a row to `sectors.h` and a `tests/*.cpp` file with `SUITE(N) { ... }` (`OCL_SUITE` for OpenCL, `DX_SUITE` for Direct3D 11).
+**A Direct3D 12 test:** shaders are shared with Direct3D 11. Resources are bound through a `Set`, and `c.to` moves a resource into the state it needs:
+```cpp
+T.push_back({4, "my_test", "MY FEATURE", {"doubles"}, {}, [](Env& e) {
+    auto out = e.out(); auto s = e.set({.uav = {out}}); auto p = e.cs("my_shader");
+    e.frame = [=, &e](Cmd& c, float) { c.to(out, kUavState); e.go(c, p, s); };
+    e.check = [=, &e] { e.grid(out, pat, "my result"); };
+}});
+```
+
+**A sector:** add a row to `sectors.h` and a `tests/*.cpp` file with `SUITE(N) { ... }` (`OCL_SUITE` for OpenCL, `DX_SUITE` for Direct3D 11, `D12_SUITE` for Direct3D 12).
 
 **A stress job:** add it to the backend's `stress.cpp`; the threads are shared code in `src/harness/stress_pool`. In Vulkan,
 submit through `vk.submit`, which locks the queue.
@@ -482,6 +510,15 @@ Direct3D 11 on Linux, with Wine 11.23 and Mesa 26.3.3 on Intel HD 530. All of th
 | `timestamps` | Wine | The time of compute work is not measured |
 | `resource_min_lod` | both | `SetResourceMinLOD` has no effect |
 
+Direct3D 12 on the same computer, with vkd3d-proton 3.2 and with Wine's own implementation:
+
+| Test | Fails on | Reason |
+|---|---|---|
+| `viewport_scissor` | vkd3d-proton | The same picture as with DXVK above |
+| `predication` | vkd3d-proton | Draws are left out although the value allows them |
+| `indirect_constants` | both | Root constants from an indirect buffer have no effect; vkd3d-proton needs a Vulkan extension this GPU cannot fully support |
+| `bundles`, `immediate_writes`, `render_passes`, `cached_pipeline` | Wine | No effect, or reported as not implemented |
+
 ## Tests that have never run
 None of the drivers tried so far (Intel HD 530, lavapipe, NVIDIA RTX 3050) supports what these need. They compile, but expect that some may need a
 fix on first contact with real hardware. If you have such a GPU, please run `spacepixel --demo --validate` and open an
@@ -516,8 +553,7 @@ Compared by name with the Vulkan 1.4.370 registry. "Covered" means used by at le
 | Vulkan Video | 0 of 16 |
 
 `summary.txt` also lists every feature and extension your driver reports that no test uses. Not included: Vulkan Video,
-memory decompression, maintenance 12, most vendor extensions, and
-DirectX 12 and DXR.
+memory decompression, maintenance 12, and most vendor extensions.
 `hdr_metadata` can only check that presenting still works, because the metadata cannot be read back.
 
 For OpenCL, compared with the headers of 2026.05.29:
@@ -532,6 +568,9 @@ Not included: sharing memory directly with Vulkan or other APIs, and tensors.
 
 Direct3D 11 has no list of extensions to compare with. Not included: video, performance counters, dynamic shader linkage,
 protected content, and the newer variants of functions that are tested in their older form.
+
+Direct3D 12, not included yet: shader model 6, ray tracing, mesh shaders, sampler feedback, variable rate shading, enhanced barriers, work graphs,
+sharing between devices or programs, and video.
 
 ---
 

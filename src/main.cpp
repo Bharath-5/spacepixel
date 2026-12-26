@@ -80,7 +80,7 @@ static bool parse(int c, char** v, Options& o) {
     if (o.stability > 0 && (o.sector || o.nogame || o.list || !o.record.empty())) throw std::runtime_error("--stability runs its own workload; it cannot be combined with --sector, --tests-only, --list or --record");
     if (o.bench && (o.sector || o.nogame || o.list || o.validate || o.stability > 0 || !o.record.empty())) throw std::runtime_error("--bench runs its own workload; it cannot be combined with --sector, --tests-only, --list, --validate, --stability or --record");
     if (o.disrupt && (o.bench || o.list || !o.record.empty())) throw std::runtime_error("--disrupt cannot be combined with --bench, --list or --record");
-    if (o.fillMemory && (!(o.stability > 0) || o.api == "opencl")) throw std::runtime_error("--fill-memory needs --stability, with --api vulkan or d3d11");
+    if (o.fillMemory && (!(o.stability > 0) || o.api == "opencl")) throw std::runtime_error("--fill-memory needs --stability, with --api vulkan, d3d11 or d3d12");
     if (!o.baseline.empty() && !o.bench) throw std::runtime_error("--baseline needs --bench; to compare finished runs use --compare OLD NEW");
     if (!o.featureLevel.empty() && o.api != "d3d11") throw std::runtime_error("--feature-level needs --api d3d11");
     return true;

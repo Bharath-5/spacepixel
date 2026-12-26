@@ -1,5 +1,5 @@
 // Draws the game with Direct3D 12 and runs its tests.
-#include "backend/d3d12/dx12.h"
+#include "backend/d3d12/load.h"
 #include <SDL3/SDL_video.h>
 #include <cstdio>
 #include <set>
@@ -42,15 +42,15 @@ public:
     void present() { HR12(sc_->Present(vsync_ ? 1 : 0, uncapped() ? DXGI_PRESENT_ALLOW_TEARING : 0)); }
 };
 class D3D12Backend final : public Backend {
-    // Destroyed bottom-up: test, screen, renderer, device.
-    const Tests defs; std::unique_ptr<Dx> dev; Dx& dx; std::unique_ptr<Env> base; std::unique_ptr<Screen> screen; std::unique_ptr<Env> env; std::vector<TestInfo> infos; int cur = -1;
+    // Destroyed bottom-up: stress threads, test, screen, renderer, device.
+    const Tests defs; std::unique_ptr<Dx> dev; Dx& dx; std::unique_ptr<Env> base; std::unique_ptr<Screen> screen; std::unique_ptr<Env> env; std::unique_ptr<Stress> load; std::vector<TestInfo> infos; int cur = -1;
     Tex scene, depth; Pso pBg, pCube, pSpr; Slot slots[kFrames]; Set sets[kFrames], own[kFrames]; ComPtr<ID3D12GraphicsCommandList> list; ComPtr<ID3D12QueryHeap> times; Buf stamps; UINT64 freq = 0; UINT fi = 0; bool abandoned = false;
 
     void fill(const Buf& b, const void* p, size_t n) { void* m; D3D12_RANGE none{0, 0}; HR12(b.r->Map(0, &none, &m)); std::memcpy(m, p, n); b.r->Unmap(0, nullptr); }
     void makeSets(Env& e, Set* to, const Res& v) { for (UINT i = 0; i < kFrames; i++) { Views w{.srv = {slots[i].spr, slots[i].cube, {}, {}}, .cbv = {slots[i].cb}, .smp = {Env::smp(D3D12_FILTER_MIN_MAG_MIP_LINEAR)}}; if (v.r) w.srv[v.buffer ? 3 : 2] = v; to[i] = e.set(w); } }
     void drawScene(Cmd& c, const DrawList& d) {
         auto& s = slots[fi]; UINT ns = std::min<UINT>(kMaxSpr, (UINT)d.sprites.size()), nc = std::min<UINT>(kMaxCube, (UINT)d.cubes.size()); fill(s.spr, d.sprites.data(), ns * sizeof(Sprite)); fill(s.cube, d.cubes.data(), nc * sizeof(Cube));
-        const Res* v = env && env->view().r ? &env->view() : nullptr; SceneCB u{d.viewProj, glm::vec4(d.tint, 1), {v ? v->buffer ? 2u : 1u : 0u, 0, 0, 0}}; fill(s.cb, &u, sizeof u); if (v) c.to(*v, kSrvState);
+        const Res* v = env && env->view().r ? &env->view() : nullptr; SceneCB u{d.viewProj, glm::vec4(d.tint, 1), {v ? v->buffer ? 2u : 1u : load ? 3u : 0u, 0, 0, 0}}; fill(s.cb, &u, sizeof u); if (v) c.to(*v, kSrvState);
         PC p; p.t = d.time; p.x = d.warp; p.y = d.shake; p.a = (uint32_t)d.sector; p.v[0] = kW; p.v[1] = kH; Env& e = v ? *env : *base; const Set* t = v ? &own[fi] : &sets[fi];
         e.begin(c, scene, {0, 0, 0, 1}, &depth); e.bind(c, pBg, t); e.pc(c, p); c->DrawInstanced(3, 1, 0, 0);
         if (nc) { c->SetPipelineState(pCube.Get()); c->DrawInstanced(36, nc, 0, 0); }
@@ -71,7 +71,7 @@ public:
         if (win) screen = std::make_unique<Screen>(dx, *base, win, scene);
         dx.valCheck();
     }
-    ~D3D12Backend() override { if (dx.hung) { abandon(); return; } try { dx.wait(); } catch (std::exception&) { if (dx.hung) abandon(); } }
+    ~D3D12Backend() override { load.reset(); if (dx.hung) { abandon(); return; } try { dx.wait(); } catch (std::exception&) { if (dx.hung) abandon(); } }
     std::string deviceName() const override { return strf("%s [driver %s%s]", dx.name.c_str(), dx.driver.empty() ? "unknown" : dx.driver.c_str(), dx.wine ? ", on Wine" : ""); }
     std::string deviceTag() const override { return std::string("d3d12-") + (dx.warp && !dx.wine ? "warp" : dx.desc.VendorId == 0x8086 ? "intel" : dx.desc.VendorId == 0x1002 ? "amd" : dx.desc.VendorId == 0x10DE ? "nvidia" : "gpu"); }
     std::string apiName() const override { return "Direct3D 12, feature level " + dx.levelName(); }
@@ -104,6 +104,12 @@ public:
         auto p = base->px(scene); std::FILE* f = std::fopen(path.c_str(), "wb"); if (!f) throw std::runtime_error("cannot write " + path);
         std::fprintf(f, "P6 %d %d 255\n", kW, kH); std::vector<uint8_t> o; o.reserve(p.size() * 3); for (auto x : p) { o.push_back((uint8_t)x); o.push_back((uint8_t)(x >> 8)); o.push_back((uint8_t)(x >> 16)); } bool ok = std::fwrite(o.data(), 1, o.size(), f) == o.size(); if (std::fclose(f) || !ok) throw std::runtime_error("cannot write " + path);
     }
+    void stressStart() override { load = std::make_unique<Stress>(dx); if (dx.opt.injectHang == "all") dx.block(); }
+    StressState stress() const override { return load ? load->state() : StressState{}; }
+    double gpuMemoryMB() override { return usedGpuMemoryMB(dx); }
+    void stressStop() override { if (load) load->stop(); }
+    std::vector<BenchInfo> benches() const override { return benchList(); }
+    BenchWork bench(size_t i) override { return makeBench(dx, i); }
     Coverage coverage() override { std::set<std::string> used; for (auto& d : defs) for (auto* l : {&d.need, &d.covers}) used.insert(l->begin(), l->end()); Coverage c; c.covered.assign(used.begin(), used.end()); return c; }
 };
 }

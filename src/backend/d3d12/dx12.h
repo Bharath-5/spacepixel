@@ -84,7 +84,7 @@ struct Set { ID3D12DescriptorHeap *views = nullptr, *samplers = nullptr; UINT at
 
 // A graphics pipeline to be. d starts with the usual defaults: no culling, no depth test, one RGBA8 target.
 struct Gp {
-    D3D12_GRAPHICS_PIPELINE_STATE_DESC d{}; std::string vs, ps, gs, hs, ds; std::vector<D3D12_INPUT_ELEMENT_DESC> il; std::vector<D3D12_SO_DECLARATION_ENTRY> so; std::vector<UINT> strides;
+    D3D12_GRAPHICS_PIPELINE_STATE_DESC d{}; std::string vs, ps, gs, hs, ds; std::vector<D3D12_INPUT_ELEMENT_DESC> il; std::vector<D3D12_SO_DECLARATION_ENTRY> so; std::vector<UINT> strides; std::vector<uint8_t> psCode;   // psCode: compiled code in place of the name ps
     explicit Gp(std::string v = "", std::string p = "");
     D3D12_RENDER_TARGET_BLEND_DESC& rt(int i = 0) { return d.BlendState.RenderTarget[i]; }
     void depth(D3D12_COMPARISON_FUNC f = D3D12_COMPARISON_FUNC_LESS, DXGI_FORMAT z = DXGI_FORMAT_D32_FLOAT) { d.DepthStencilState.DepthEnable = TRUE; d.DepthStencilState.DepthFunc = f; d.DSVFormat = z; }
