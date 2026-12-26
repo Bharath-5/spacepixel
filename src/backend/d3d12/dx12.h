@@ -25,6 +25,7 @@
 
 namespace dx { const std::string& hlsl(std::string_view name); }  // generated from hlsl/*.hlsl, shared with Direct3D 11
 namespace d12 {
+const std::map<std::string, std::vector<uint8_t>, std::less<>>& dxil();   // generated from hlsl6/*.hlsl; empty if dxc was not found
 using Microsoft::WRL::ComPtr;
 std::string strf(const char* fmt, ...) PRINTF_LIKE(1, 2);
 void hr(HRESULT, const char* call);                              // throws; DeviceLost if the device was removed
@@ -34,7 +35,8 @@ constexpr State kCommon = D3D12_RESOURCE_STATE_COMMON, kUavState = D3D12_RESOURC
 
 struct Dx {
     Options opt; ComPtr<IDXGIFactory4> factory; ComPtr<IDXGIAdapter1> adapter; ComPtr<ID3D12Device> dev; ComPtr<ID3D12CommandQueue> queue; ComPtr<ID3D12InfoQueue> info; ComPtr<ID3D12RootSignature> root;
-    D3D_FEATURE_LEVEL fl{}; DXGI_ADAPTER_DESC1 desc{}; std::string name, driver; bool warp = false, wine = false;
+    D3D_FEATURE_LEVEL fl{}; DXGI_ADAPTER_DESC1 desc{}; std::string name, driver; int sm = 0x51; bool warp = false, wine = false;   // sm: highest shader model, 0x66 for 6.6
+   
     std::atomic<bool> hung{false};                               // nothing may be waited for any more, only abandoned
     explicit Dx(const Options&);
     std::string levelName() const { return strf("%d_%d", fl >> 12, fl >> 8 & 15); }

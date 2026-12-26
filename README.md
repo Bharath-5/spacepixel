@@ -134,9 +134,10 @@ drawn in a simpler way, and there is no stability mode.
 | 4 Warp Gate | Compute, atomics, maths accuracy, geometry and tessellation shaders, stream output, pixel shader writes | 19 |
 | 5 Ion Storm | Compute and copy queues, recording on several threads, queries, render passes, saved pipelines, residency, reserved resources | 16 |
 | 6 Mothership | 3D scenes checked by a CPU ray caster, and the window's back buffers | 5 |
+| 7 Event Horizon | Shader model 6: wave and quad operations, 64 and 16-bit types, 64-bit atomics, descriptors picked by index, barycentrics | 20 |
 
 You need Windows 10 or newer and a GPU with feature level 11_0. `--device warp`, `--validate`, `--stability`, `--fill-memory` and `--bench` work as
-with Direct3D 11. Shaders are shader model 5; ray tracing, mesh shaders and shader model 6 are not tested yet.
+with Direct3D 11. Ray tracing and mesh shaders are not tested yet.
 
 ## Stability mode
 `spacepixel --stability MINUTES` runs the game for that long while several threads (4 to 8, depending on your CPU)
@@ -364,6 +365,7 @@ main.cpp ── Runner (normal run) or StabilityRunner (--stability)
 | `shaders/*.glsl` | Shader bundles, split at `//@ name.stage` and compiled at build time. `.spvasm` sections are SPIR-V |
 | `kernels/*.cl` | OpenCL C, split at `//@ name`, built by the driver at run time. `.spvasm` files are assembled at build time |
 | `hlsl/*.hlsl` | HLSL, split at `//@ name.stage`, compiled at run time by `d3dcompiler_47.dll`, a part of Windows |
+| `hlsl6/*.hlsl` | Shader model 6, split at `//@ name.stage model`, compiled at build time by `dxc` from the Vulkan SDK. Without `dxc`, sector 7 of Direct3D 12 is skipped |
 | `tests/opencl_env_test.cpp` | OpenCL error handling: failed commands, lost devices, memory still in use |
 | `tests/runner_test.cpp` | Runner and stability checks with a scripted backend; needs no GPU |
 
@@ -522,6 +524,8 @@ Direct3D 12 on the same computer, with vkd3d-proton 3.2 and with Wine's own impl
 New Direct3D 12 memory is not always zero: on WARP, a program can get back pieces it used before. Microsoft only says "almost always", so this is
 not a fault, and the tests write zeros themselves.
 
+No translation layer here offers what `atomic64_shared` and `barycentrics` need, so these two have not run on this computer.
+
 ## Tests that have never run
 None of the drivers tried so far (Intel HD 530, lavapipe, NVIDIA RTX 3050) supports what these need. They compile, but expect that some may need a
 fix on first contact with real hardware. If you have such a GPU, please run `spacepixel --demo --validate` and open an
@@ -572,7 +576,7 @@ Not included: sharing memory directly with Vulkan or other APIs, and tensors.
 Direct3D 11 has no list of extensions to compare with. Not included: video, performance counters, dynamic shader linkage,
 protected content, and the newer variants of functions that are tested in their older form.
 
-Direct3D 12, not included yet: shader model 6, ray tracing, mesh shaders, sampler feedback, variable rate shading, enhanced barriers, work graphs,
+Direct3D 12, not included yet: ray tracing, mesh shaders, sampler feedback, variable rate shading, enhanced barriers, work graphs,
 sharing between devices or programs, and video.
 
 ---

@@ -61,7 +61,16 @@ if(WIN32)
   add_library(d3d11_backend OBJECT ${DXSRC} ${GEN}/hlsl_gen.cpp)
   target_link_libraries(d3d11_backend PRIVATE core SDL3::SDL3)
   file(GLOB DX12SRC CONFIGURE_DEPENDS src/backend/d3d12/*.cpp src/backend/d3d12/tests/*.cpp)   # uses the same shaders
-  add_library(d3d12_backend OBJECT ${DX12SRC})
+  # Shader model 6 needs dxc, which comes with the Vulkan and Windows SDKs. Compiled here, so that no compiler DLL has to be shipped.
+  file(GLOB HLSL6 CONFIGURE_DEPENDS ${CMAKE_SOURCE_DIR}/hlsl6/*.hlsl)
+  find_program(DXC dxc HINTS $ENV{VULKAN_SDK}/bin $ENV{VULKAN_SDK}/Bin)
+  if(NOT DXC)
+    message(WARNING "dxc not found: the Direct3D 12 tests of shader model 6 will be skipped")
+  endif()
+  add_custom_command(OUTPUT ${GEN}/dxil_gen.cpp
+    COMMAND Python3::Interpreter ${CMAKE_SOURCE_DIR}/tools/build_dxil.py $<IF:$<BOOL:${DXC}>,${DXC},-> ${GEN}/dxil_gen.cpp ${HLSL6}
+    DEPENDS ${HLSL6} ${CMAKE_SOURCE_DIR}/tools/build_dxil.py ${CMAKE_SOURCE_DIR}/tools/embed_hlsl.py VERBATIM)
+  add_library(d3d12_backend OBJECT ${DX12SRC} ${GEN}/dxil_gen.cpp)
   target_link_libraries(d3d12_backend PRIVATE core SDL3::SDL3)
   if(NOT MSVC)
     foreach(t d3d11_backend d3d12_backend)

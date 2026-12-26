@@ -46,6 +46,7 @@ Dx::Dx(const Options& o) : opt(o) {
     HR12(adapter->GetDesc1(&desc)); name = narrow(desc.Description);
     for (auto l : {D3D_FEATURE_LEVEL_12_2, D3D_FEATURE_LEVEL_12_1, D3D_FEATURE_LEVEL_12_0, D3D_FEATURE_LEVEL_11_1, D3D_FEATURE_LEVEL_11_0}) if (SUCCEEDED(create(adapter.Get(), l, IID_PPV_ARGS(&dev)))) { fl = l; break; }
     if (!dev) HR12(create(adapter.Get(), D3D_FEATURE_LEVEL_11_0, IID_PPV_ARGS(&dev)));
+    for (int m = 0x69; m > sm; m--) { D3D12_FEATURE_DATA_SHADER_MODEL s{(D3D_SHADER_MODEL)m}; if (SUCCEEDED(dev->CheckFeatureSupport(D3D12_FEATURE_SHADER_MODEL, &s, sizeof s))) { sm = std::max(sm, (int)s.HighestShaderModel); break; } }   // models the system does not know yet are errors
     if (o.validate && SUCCEEDED(dev.As(&info))) info->SetMessageCountLimit(4096);
     D3D12_COMMAND_QUEUE_DESC q{D3D12_COMMAND_LIST_TYPE_DIRECT, 0, D3D12_COMMAND_QUEUE_FLAG_NONE, 0}; HR12(dev->CreateCommandQueue(&q, IID_PPV_ARGS(&queue))); HR12(dev->CreateFence(0, D3D12_FENCE_FLAG_NONE, IID_PPV_ARGS(&fence_)));
     const D3D12_DESCRIPTOR_RANGE v[3] = {{D3D12_DESCRIPTOR_RANGE_TYPE_SRV, kSrvs, 0, 0, 0}, {D3D12_DESCRIPTOR_RANGE_TYPE_UAV, kUavs, 0, 0, kSrvs}, {D3D12_DESCRIPTOR_RANGE_TYPE_CBV, kCbvs, 1, 0, kSrvs + kUavs}}, s{D3D12_DESCRIPTOR_RANGE_TYPE_SAMPLER, kSmps, 0, 0, 0};
@@ -69,9 +70,23 @@ std::string Dx::missing(const std::string& n) const {
     if (n == "depth_bounds") return need(feature<D3D12_FEATURE_DATA_D3D12_OPTIONS2>(D3D12_FEATURE_D3D12_OPTIONS2).DepthBoundsTestSupported, "the depth bounds test");
     if (n == "layer_from_vs") return need(o.VPAndRTArrayIndexFromAnyShaderFeedingRasterizerSupportedWithoutGSEmulation, "the array index as a vertex shader output");
     if (n == "list4") { ComPtr<ID3D12Device5> d; return need(SUCCEEDED(dev.As(&d)), "ID3D12Device5"); }
+    auto o1 = feature<D3D12_FEATURE_DATA_D3D12_OPTIONS1>(D3D12_FEATURE_D3D12_OPTIONS1);
+    if (n.starts_with("sm:")) { if (dxil().empty()) return "needs a program built with the dxc compiler"; return need(sm >= (n[3] - '0') * 16 + n[5] - '0', ("shader model " + n.substr(3)).c_str()); }
+    if (n.starts_with("binding:")) return need(o.ResourceBindingTier >= n[8] - '0', ("resource binding tier " + n.substr(8)).c_str());
+    if (n == "wave") return need(o1.WaveOps, "wave operations");
+    if (n == "int64") return need(o1.Int64ShaderOps, "64-bit integers in shaders");
+    if (n == "native16") return need(feature<D3D12_FEATURE_DATA_D3D12_OPTIONS4>(D3D12_FEATURE_D3D12_OPTIONS4).Native16BitShaderOpsSupported, "16-bit types in shaders");
+    if (n == "barycentrics") return need(feature<D3D12_FEATURE_DATA_D3D12_OPTIONS3>(D3D12_FEATURE_D3D12_OPTIONS3).BarycentricsSupported, "barycentric coordinates");
+    // Written out, because older Windows SDKs do not have these.
+    struct Options9 { BOOL a, b, typed64, shared64, c; int d; }; struct Options11 { BOOL heap64; }; struct Options14 { BOOL textureOps, a, b; }; struct Options21 { int a, b; BOOL c, startValues; };
+    if (n == "atomic64_shared") return need(feature<Options9>((D3D12_FEATURE)37).shared64, "64-bit atomics on groupshared memory");
+    if (n == "atomic64_buffer") return need(feature<Options11>((D3D12_FEATURE)40).heap64, "64-bit atomics on buffers in a descriptor heap");
+    if (n == "texture_ops") return need(feature<Options14>((D3D12_FEATURE)43).textureOps, "advanced texture operations");
+    if (n == "start_values") return need(feature<Options21>((D3D12_FEATURE)53).startValues, "start vertex and instance in shaders");
     throw std::logic_error("unknown need " + n);
 }
 std::vector<uint8_t> Dx::code(const std::string& n, const std::string& top) {
+    if (auto i = dxil().find(n); i != dxil().end()) return i->second;   // shader model 6, compiled at build time
     std::lock_guard l(codeLock_); if (auto i = code_.find(n); top.empty() && i != code_.end()) return i->second;
     static const auto compile = [] { auto m = LoadLibraryA("d3dcompiler_47.dll"); return m ? (pD3DCompile)(void*)GetProcAddress(m, "D3DCompile") : nullptr; }();
     if (!compile) throw std::runtime_error("d3dcompiler_47.dll not found; it is part of Windows 8.1 and later");
