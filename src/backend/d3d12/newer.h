@@ -1,6 +1,9 @@
 // The newest parts of d3d12.h that tests use. Declared here, because the header of the installed Windows SDK or MinGW may be older.
 #pragma once
 #include "backend/d3d12/dx12.h"
+#ifndef __ID3D12Device10_INTERFACE_DEFINED__
+#error "The Windows SDK is too old: enhanced barriers need version 10.0.22621 or newer. Install it with the Visual Studio Installer."
+#endif
 namespace d12 {
 const auto kGpuUpload = (D3D12_HEAP_TYPE)5; const auto kMinMipFeedback = (DXGI_FORMAT)189;   // const, not constexpr: outside the range of the older enums
 const auto kDynamicDepthBias = (D3D12_PIPELINE_STATE_FLAGS)4, kDynamicStripCut = (D3D12_PIPELINE_STATE_FLAGS)8;

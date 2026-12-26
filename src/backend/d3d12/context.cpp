@@ -74,17 +74,19 @@ std::string Dx::missing(const std::string& n) const {
     if (n == "depth_bounds") return need(feature<D3D12_FEATURE_DATA_D3D12_OPTIONS2>(D3D12_FEATURE_D3D12_OPTIONS2).DepthBoundsTestSupported, "the depth bounds test");
     if (n == "layer_from_vs") return need(o.VPAndRTArrayIndexFromAnyShaderFeedingRasterizerSupportedWithoutGSEmulation, "the array index as a vertex shader output");
     if (n == "list4") { ComPtr<ID3D12Device5> d; return need(SUCCEEDED(dev.As(&d)), "ID3D12Device5"); }
+    // Written out, with the numbers of the features, because older Windows SDKs do not have these.
+    struct Options9 { BOOL a, b, typed64, shared64, c; int d; }; struct Options11 { BOOL heap64; }; struct Options12 { int a; BOOL enhanced, b; }; struct Options14 { BOOL textureOps, a, stencilRefs; }; struct Options15 { BOOL a, stripCut; }; struct Options16 { BOOL depthBias, gpuUpload; }; struct Options21 { int a, b; BOOL c, startValues; };
     auto o1 = feature<D3D12_FEATURE_DATA_D3D12_OPTIONS1>(D3D12_FEATURE_D3D12_OPTIONS1);
     if (n.starts_with("sm:")) { if (dxil().empty()) return "needs a program built with the dxc compiler"; return need(sm >= (n[3] - '0') * 16 + n[5] - '0', ("shader model " + n.substr(3)).c_str()); }
     if (n.starts_with("binding:")) return need(o.ResourceBindingTier >= n[8] - '0', ("resource binding tier " + n.substr(8)).c_str());
     if (n.starts_with("rays:")) return need(feature<D3D12_FEATURE_DATA_D3D12_OPTIONS5>(D3D12_FEATURE_D3D12_OPTIONS5).RaytracingTier >= std::stoi(n.substr(5)), n == "rays:10" ? "ray tracing" : "ray tracing tier 1.1");
     if (n == "mesh") return need(feature<D3D12_FEATURE_DATA_D3D12_OPTIONS7>(D3D12_FEATURE_D3D12_OPTIONS7).MeshShaderTier >= D3D12_MESH_SHADER_TIER_1, "mesh shaders");
-    if (n == "enhanced") return need(feature<D3D12_FEATURE_DATA_D3D12_OPTIONS12>(D3D12_FEATURE_D3D12_OPTIONS12).EnhancedBarriersSupported, "enhanced barriers");
+    if (n == "enhanced") return need(feature<Options12>((D3D12_FEATURE)41).enhanced, "enhanced barriers");
     if (n == "root11") { D3D12_FEATURE_DATA_ROOT_SIGNATURE r{D3D_ROOT_SIGNATURE_VERSION_1_1}; return need(SUCCEEDED(dev->CheckFeatureSupport(D3D12_FEATURE_ROOT_SIGNATURE, &r, sizeof r)) && r.HighestVersion >= D3D_ROOT_SIGNATURE_VERSION_1_1, "root signature 1.1"); }
-    if (n == "gpu_upload") return need(feature<D3D12_FEATURE_DATA_D3D12_OPTIONS16>(D3D12_FEATURE_D3D12_OPTIONS16).GPUUploadHeapSupported, "GPU upload heaps (resizable BAR)");
-    if (n == "dynamic_bias") return need(feature<D3D12_FEATURE_DATA_D3D12_OPTIONS16>(D3D12_FEATURE_D3D12_OPTIONS16).DynamicDepthBiasSupported, "dynamic depth bias");
-    if (n == "strip_cut") return need(feature<D3D12_FEATURE_DATA_D3D12_OPTIONS15>(D3D12_FEATURE_D3D12_OPTIONS15).DynamicIndexBufferStripCutSupported, "a dynamic strip cut value");
-    if (n == "two_stencil_refs") return need(feature<D3D12_FEATURE_DATA_D3D12_OPTIONS14>(D3D12_FEATURE_D3D12_OPTIONS14).IndependentFrontAndBackStencilRefMaskSupported, "separate stencil values for front and back");
+    if (n == "gpu_upload") return need(feature<Options16>((D3D12_FEATURE)45).gpuUpload, "GPU upload heaps (resizable BAR)");
+    if (n == "dynamic_bias") return need(feature<Options16>((D3D12_FEATURE)45).depthBias, "dynamic depth bias");
+    if (n == "strip_cut") return need(feature<Options15>((D3D12_FEATURE)44).stripCut, "a dynamic strip cut value");
+    if (n == "two_stencil_refs") return need(feature<Options14>((D3D12_FEATURE)43).stencilRefs, "separate stencil values for front and back");
     if (n == "view_instancing") return need(feature<D3D12_FEATURE_DATA_D3D12_OPTIONS3>(D3D12_FEATURE_D3D12_OPTIONS3).ViewInstancingTier >= D3D12_VIEW_INSTANCING_TIER_1, "view instancing");
     if (n == "feedback") return need(feature<D3D12_FEATURE_DATA_D3D12_OPTIONS7>(D3D12_FEATURE_D3D12_OPTIONS7).SamplerFeedbackTier >= D3D12_SAMPLER_FEEDBACK_TIER_0_9, "sampler feedback");
     if (n.starts_with("vrs:")) return need(feature<D3D12_FEATURE_DATA_D3D12_OPTIONS6>(D3D12_FEATURE_D3D12_OPTIONS6).VariableShadingRateTier >= n[4] - '0', ("variable rate shading tier " + n.substr(4)).c_str());
@@ -92,8 +94,6 @@ std::string Dx::missing(const std::string& n) const {
     if (n == "int64") return need(o1.Int64ShaderOps, "64-bit integers in shaders");
     if (n == "native16") return need(feature<D3D12_FEATURE_DATA_D3D12_OPTIONS4>(D3D12_FEATURE_D3D12_OPTIONS4).Native16BitShaderOpsSupported, "16-bit types in shaders");
     if (n == "barycentrics") return need(feature<D3D12_FEATURE_DATA_D3D12_OPTIONS3>(D3D12_FEATURE_D3D12_OPTIONS3).BarycentricsSupported, "barycentric coordinates");
-    // Written out, because older Windows SDKs do not have these.
-    struct Options9 { BOOL a, b, typed64, shared64, c; int d; }; struct Options11 { BOOL heap64; }; struct Options14 { BOOL textureOps, a, b; }; struct Options21 { int a, b; BOOL c, startValues; };
     if (n == "atomic64_shared") return need(feature<Options9>((D3D12_FEATURE)37).shared64, "64-bit atomics on groupshared memory");
     if (n == "atomic64_buffer") return need(feature<Options11>((D3D12_FEATURE)40).heap64, "64-bit atomics on buffers in a descriptor heap");
     if (n == "texture_ops") return need(feature<Options14>((D3D12_FEATURE)43).textureOps, "advanced texture operations");

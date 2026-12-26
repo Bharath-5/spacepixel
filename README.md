@@ -289,7 +289,7 @@ Opening a window also needs 32-bit Wayland or X11 development libraries. Without
 
 ## Windows: x64, x86 and ARM64 (Windows on Arm)
 Install:
-1. [Visual Studio 2022](https://visualstudio.microsoft.com/) with "Desktop development with C++". For ARM64 also add
+1. [Visual Studio 2022](https://visualstudio.microsoft.com/) with "Desktop development with C++" and a Windows SDK of version 10.0.22621 or newer. For ARM64 also add
    the "MSVC ARM64 build tools" component.
 2. The [Vulkan SDK](https://vulkan.lunarg.com/sdk/home), which provides the shader tools. There is a separate
    download for Windows on Arm.
