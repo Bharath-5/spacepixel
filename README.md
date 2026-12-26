@@ -135,9 +135,10 @@ drawn in a simpler way, and there is no stability mode.
 | 5 Ion Storm | Compute and copy queues, recording on several threads, queries, render passes, saved pipelines, residency, reserved resources | 16 |
 | 6 Mothership | 3D scenes checked by a CPU ray caster, and the window's back buffers | 5 |
 | 7 Event Horizon | Shader model 6: wave and quad operations, 64 and 16-bit types, 64-bit atomics, descriptors picked by index, barycentrics | 22 |
+| 8 Deep Field | Mesh and amplification shaders; ray queries, ray tracing pipelines, building, updating and compacting acceleration structures | 9 |
 
 You need Windows 10 or newer and a GPU with feature level 11_0. `--device warp`, `--validate`, `--stability`, `--fill-memory` and `--bench` work as
-with Direct3D 11. Ray tracing and mesh shaders are not tested yet.
+with Direct3D 11.
 
 ## Stability mode
 `spacepixel --stability MINUTES` runs the game for that long while several threads (4 to 8, depending on your CPU)
@@ -533,7 +534,11 @@ Faults of WARP, Microsoft's software renderer, found on GitHub's machines:
 | `barycentrics_clipped` | all: Windows Server 2022 and 2025, Windows 11 | The weights are wrong if a triangle reaches far beyond the picture; they do not even add up to 1 |
 | `atomic64_buffer` | Windows Server 2025, 32-bit program only | The device is lost |
 
-No translation layer here offers what `atomic64_shared` and the tests of barycentrics need, so they have only run on WARP.
+Without a suitable GPU, vkd3d-proton runs the ray tracing tests and most of sector 7 on Mesa's CPU driver, if it is told to:
+```
+VK_DRIVER_FILES=/usr/share/vulkan/icd.d/lvp_icd.json VKD3D_CONFIG=dxr VKD3D_SHADER_MODEL=6_6 tools/wine.sh dxvk build-win/spacepixel.exe --api d3d12 --sector 8
+```
+The tests of mesh shaders and barycentrics do not run in any of these ways, only on WARP so far.
 
 ## Tests that have never run
 None of the drivers tried so far (Intel HD 530, lavapipe, NVIDIA RTX 3050) supports what these need. They compile, but expect that some may need a
@@ -585,7 +590,7 @@ Not included: sharing memory directly with Vulkan or other APIs, and tensors.
 Direct3D 11 has no list of extensions to compare with. Not included: video, performance counters, dynamic shader linkage,
 protected content, and the newer variants of functions that are tested in their older form.
 
-Direct3D 12, not included yet: ray tracing, mesh shaders, sampler feedback, variable rate shading, enhanced barriers, work graphs,
+Direct3D 12, not included yet: sampler feedback, variable rate shading, enhanced barriers, work graphs,
 sharing between devices or programs, and video.
 
 ---

@@ -73,6 +73,8 @@ std::string Dx::missing(const std::string& n) const {
     auto o1 = feature<D3D12_FEATURE_DATA_D3D12_OPTIONS1>(D3D12_FEATURE_D3D12_OPTIONS1);
     if (n.starts_with("sm:")) { if (dxil().empty()) return "needs a program built with the dxc compiler"; return need(sm >= (n[3] - '0') * 16 + n[5] - '0', ("shader model " + n.substr(3)).c_str()); }
     if (n.starts_with("binding:")) return need(o.ResourceBindingTier >= n[8] - '0', ("resource binding tier " + n.substr(8)).c_str());
+    if (n.starts_with("rays:")) return need(feature<D3D12_FEATURE_DATA_D3D12_OPTIONS5>(D3D12_FEATURE_D3D12_OPTIONS5).RaytracingTier >= std::stoi(n.substr(5)), n == "rays:10" ? "ray tracing" : "ray tracing tier 1.1");
+    if (n == "mesh") return need(feature<D3D12_FEATURE_DATA_D3D12_OPTIONS7>(D3D12_FEATURE_D3D12_OPTIONS7).MeshShaderTier >= D3D12_MESH_SHADER_TIER_1, "mesh shaders");
     if (n == "wave") return need(o1.WaveOps, "wave operations");
     if (n == "int64") return need(o1.Int64ShaderOps, "64-bit integers in shaders");
     if (n == "native16") return need(feature<D3D12_FEATURE_DATA_D3D12_OPTIONS4>(D3D12_FEATURE_D3D12_OPTIONS4).Native16BitShaderOpsSupported, "16-bit types in shaders");

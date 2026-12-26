@@ -12,7 +12,7 @@ for f in files if dxc != "-" else []:
         jobs[name] = (model, ["-enable-16bit-types"] if wide else [], PRELUDE + parts[0] + body)
 def build(name):
     model, extra, text = jobs[name]; src, obj = tmp / f"{name}.hlsl", tmp / f"{name}.dxil"; src.write_text(text)
-    r = subprocess.run([dxc, "-T", f"{name.rsplit('.', 1)[1]}_{model}", "-E", "main", "-HV", "2021", *extra, "-Fo", str(obj), str(src)], capture_output=True, text=True)
+    r = subprocess.run([dxc, "-T", f"{name.rsplit('.', 1)[1]}_{model}", *([] if name.endswith(".lib") else ["-E", "main"]), "-HV", "2021", *extra, "-Fo", str(obj), str(src)], capture_output=True, text=True)
     if r.returncode: sys.exit(f"{name}: {r.stdout}{r.stderr}")
     b = obj.read_bytes()
     if b[:4] != b"DXBC" or not any(b[4:20]): sys.exit(f"{name}: dxc did not sign the shader; it is too old, use the one of a newer Vulkan or Windows SDK")
