@@ -90,7 +90,7 @@ jobs:
             if (!$code) { return }
             $script:bad++; echo "::error title=$name exited with ${code}::$(($log | Select-String '\] FAIL|FAILED|^error|STOPPED' | ForEach-Object { "$_".Trim() }) -join '%0A')"
           }
-          $old = 'wave_lanes,wave_arithmetic,wave_prefix,int64'   # faults of the old WARP of Windows Server 2022, see README; newer ones run below
+          $old = 'wave_lanes,wave_arithmetic,wave_prefix,int64,barycentrics_clipped'   # faults of the old WARP of Windows Server 2022, see README; newer ones run below
           Check d3d12 --headless --tests-only --window-ticks 2 --allow-fail $old
           Check d3d12-window --disrupt --tests-only --window-ticks 20 --allow-fail $old
           Check d3d12-stability --headless --stability 0.2 --fill-memory 5
@@ -177,12 +177,13 @@ jobs:
             if (!$code) { return }
             $script:bad++; echo "::error title=$name exited with ${code}::$(($log | Select-String '\] FAIL|FAILED|^error|STOPPED' | ForEach-Object { "$_".Trim() }) -join '%0A')"
           }
-          Check d3d12 --headless --tests-only --window-ticks 2
-          Check d3d12-window --disrupt --tests-only --window-ticks 20
+          $known = if ($env:ARCH -eq 'x86') { 'barycentrics_clipped,atomic64_buffer' } else { 'barycentrics_clipped' }   # faults of WARP, see README
+          Check d3d12 --headless --tests-only --window-ticks 2 --allow-fail $known
+          Check d3d12-window --disrupt --tests-only --window-ticks 20 --allow-fail $known
           Check d3d12-stability --headless --stability 0.2 --fill-memory 5
           Check d3d12-bench --bench --bench-seconds 0.3
           exit $script:bad
-        env: { EXE: ./bin/build/Release/spacepixel.exe }
+        env: { EXE: ./bin/build/Release/spacepixel.exe, ARCH: "${{ matrix.arch }}" }
       - uses: actions/upload-artifact@v4
         if: ${{ !cancelled() }}
         with: { name: "github-warp-results-${{ matrix.arch }}-new", path: results }

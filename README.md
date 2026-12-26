@@ -524,8 +524,16 @@ Direct3D 12 on the same computer, with vkd3d-proton 3.2 and with Wine's own impl
 New Direct3D 12 memory is not always zero: on WARP, a program can get back pieces it used before. Microsoft only says "almost always", so this is
 not a fault, and the tests write zeros themselves.
 
-The WARP of Windows Server 2022 fails four tests that the WARP of Windows 11 passes: `wave_lanes`, `wave_arithmetic` and `wave_prefix` lose the
-device, and `int64` gives wrong results. No translation layer here offers what `atomic64_shared` and the tests of barycentrics need.
+Faults of WARP, Microsoft's software renderer, found on GitHub's machines:
+
+| Test | Fails on | Reason |
+|---|---|---|
+| `wave_lanes`, `wave_arithmetic`, `wave_prefix` | Windows Server 2022 | The device is lost |
+| `int64` | Windows Server 2022 | Wrong results |
+| `barycentrics_clipped` | all: Windows Server 2022 and 2025, Windows 11 | The weights are wrong if a triangle reaches far beyond the picture; they do not even add up to 1 |
+| `atomic64_buffer` | Windows Server 2025, 32-bit program only | The device is lost |
+
+No translation layer here offers what `atomic64_shared` and the tests of barycentrics need, so they have only run on WARP.
 
 ## Tests that have never run
 None of the drivers tried so far (Intel HD 530, lavapipe, NVIDIA RTX 3050) supports what these need. They compile, but expect that some may need a
