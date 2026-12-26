@@ -34,7 +34,7 @@ Res Env::resource(const D3D12_RESOURCE_DESC& d, D3D12_HEAP_TYPE t, State s, cons
 D3D12_RESOURCE_DESC Env::texDesc(const TexDesc& d) { bool v = d.d > 1; return {v ? D3D12_RESOURCE_DIMENSION_TEXTURE3D : D3D12_RESOURCE_DIMENSION_TEXTURE2D, 0, d.w, d.h, (UINT16)(v ? d.d : d.layers), (UINT16)d.mips, d.f, {d.samples, 0}, D3D12_TEXTURE_LAYOUT_UNKNOWN, d.flags}; }
 Buf Env::host(UINT size, const void* init, D3D12_HEAP_TYPE t) { Buf b; (Res&)b = resource(bufDesc(size), t); b.size = size; if (init) { void* p; D3D12_RANGE none{0, 0}; HR12(b.r->Map(0, &none, &p)); std::memcpy(p, init, size); b.r->Unmap(0, nullptr); } return b; }
 Buf Env::buf(UINT size, const void* init, UINT stride, D3D12_RESOURCE_FLAGS f) {
-    Buf b; (Res&)b = resource(bufDesc(size, f)); b.size = size; b.stride = stride; if (!init) return b;   // committed memory starts as zeros
+    Buf b; (Res&)b = resource(bufDesc(size, f)); b.size = size; b.stride = stride; std::vector<uint8_t> zero; if (!init) { zero.resize(size); init = zero.data(); }   // new memory is only "almost always" zero, says Microsoft
     auto up = host(size, init); run([&](Cmd& c) { c.to(b, kTo); c->CopyBufferRegion(b.get(), 0, up.get(), 0, size); }); return b;
 }
 Tex Env::wrap(const Res& r, const TexDesc& d) {

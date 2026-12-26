@@ -128,7 +128,7 @@ drawn in a simpler way, and there is no stability mode.
 
 | Sector | What it tests | Tests |
 |---|---|---|
-| 1 Launch Bay | Buffers, copies, root signatures, descriptors, placed and aliased memory, fences, bundles | 17 |
+| 1 Launch Bay | Buffers, copies, root signatures, descriptors, placed and aliased memory, fences, bundles | 16 |
 | 2 Asteroid Belt | Drawing, blending, depth, stencil, multiple targets, multisampling, indirect commands | 12 |
 | 3 Nebula | Samplers, mip levels, arrays, cubes, 3D, compressed textures, formats, texture copies | 16 |
 | 4 Warp Gate | Compute, atomics, maths accuracy, geometry and tessellation shaders, stream output, pixel shader writes | 19 |
@@ -518,6 +518,9 @@ Direct3D 12 on the same computer, with vkd3d-proton 3.2 and with Wine's own impl
 | `predication` | vkd3d-proton | Draws are left out although the value allows them |
 | `indirect_constants` | both | Root constants from an indirect buffer have no effect; vkd3d-proton needs a Vulkan extension this GPU cannot fully support |
 | `bundles`, `immediate_writes`, `render_passes`, `cached_pipeline` | Wine | No effect, or reported as not implemented |
+
+New Direct3D 12 memory is not always zero: on WARP, a program can get back pieces it used before. Microsoft only says "almost always", so this is
+not a fault, and the tests write zeros themselves.
 
 ## Tests that have never run
 None of the drivers tried so far (Intel HD 530, lavapipe, NVIDIA RTX 3050) supports what these need. They compile, but expect that some may need a
