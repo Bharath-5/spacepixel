@@ -29,6 +29,7 @@ public:
 private:
     std::atomic<unsigned> beats_{0}; std::mutex m_; std::condition_variable cv_; bool stop_ = false; std::thread t_;
 };
+inline constexpr const char* kLeftOut = "left out with --skip";   // why a test named there was skipped
 class Runner {
 public:
     // freshWindow: the previous backend hung, so its window can no longer be reused.

@@ -11,7 +11,7 @@ static constexpr double kTick = 1 / 60.;
 static constexpr int kMaxCatchUp = 10, kMaxRecoveries = 5, kBossTicks = 900, kBossLead = 4;
 
 static bool listed(const std::string& ids, const std::string& id) { return ("," + ids + ",").find("," + id + ",") != std::string::npos; }
-std::string Runner::skipReason(int i, const std::string& id) { return listed(opt_.skip, id) ? "left out with --skip" : be_->skipReason(i); }
+std::string Runner::skipReason(int i, const std::string& id) { return listed(opt_.skip, id) ? kLeftOut : be_->skipReason(i); }
 Runner::Runner(const Options& o, Factory f, Host& h) : opt_(o), make_(std::move(f)), host_(h), game_(o.seed), solo_(!o.test.empty() || o.nogame) {
     be_ = make_(false);
     auto& all = be_->tests();

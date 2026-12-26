@@ -63,9 +63,10 @@ static int fake(const std::vector<std::string>& a) {
     if (gFake == "start") { std::printf("error: vkCreateDevice failed\n"); return end(2); }
     bool stress = holds(a, "--stability"); if (gFake == "no-window" && stress && !holds(a, "--headless")) { std::printf("error: %s\n", Unsupported("no window").what()); return end(2); }
     std::string dir = value("--out") + (stress ? "/stress" : "/tests"); std::filesystem::create_directories(dir);
+    bool rest = value("--skip").find("one") != std::string::npos; if (rest) dir += "-rest", std::filesystem::create_directories(dir);
     std::printf("[12:00:00] 3 tests, results in %s\n[12:00:00] [  1/3] START   one\n", dir.c_str()); std::fflush(stdout);
-    if (gFake == "crash" && !stress) std::_Exit(77);
-    if (gFake == "hang" && !stress) for (;;) SDL_Delay(1000);
+    if (gFake == "crash" && !stress && !rest) std::_Exit(77);
+    if (gFake == "hang" && !stress && !rest) for (;;) SDL_Delay(1000);
     if (gFake == "wait") { onInputClosed([] { gEnd = true; }); while (!gEnd) SDL_Delay(5); }
     std::ofstream f(dir + "/results.json"); int rc = 0;
     if (stress) { bool bad = gFake == "unstable"; f << "{\"result\":\"" << (bad ? "unstable" : "stable") << "\",\"device\":\"Good GPU [1.0]\",\"problems\":[" << (bad ? "\"compute: wrong result\"" : "") << "]}"; rc = bad; }
@@ -89,6 +90,7 @@ static void quick() {
         std::string text, page; for (auto& d : std::filesystem::directory_iterator(o.out)) { std::ifstream a(d.path() / "summary.txt"), b(d.path() / "report.html"); text.assign(std::istreambuf_iterator<char>(a), {}); page.assign(std::istreambuf_iterator<char>(b), {}); }
         if (text.find(c.has) == text.npos || text.find(std::string("RESULT: ") + c.result) == text.npos) { std::printf("%s: missing in the summary: %s / %s\n%s\n", c.fake, c.has, c.result, text.c_str()); bad++; }
         CHECK(page.find(c.result) != page.npos && page.find("</html>") != page.npos && page.find("<wrong>") == page.npos);
+        CHECK((name != "crash" && name != "hang") || text.find("Tests, continued: 2 passed") != text.npos);
         CHECK(name != "crash" || text.find("Stress: every result was correct") != text.npos);   // a crash ends only its own part
     }
     QuickResult r; CHECK(verdict(r) == QuickState::Missing); CHECK(quickExitCode(QuickState::Known, true) == 0 && quickExitCode(QuickState::Known, false) == 1 && quickExitCode(QuickState::Bad, true) == 1);

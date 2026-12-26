@@ -36,7 +36,7 @@ every API and GPU of the computer, takes one to two minutes per GPU, and ends in
 | Only known problems | The only failures are [known faults](#results) of these drivers |
 | New problems found | A wrong result, crash or hang that is not on the list of known faults |
 
-Software renderers are left out, and an API without a driver is listed but does not count as a problem. The stress runs open a window for a
+If a driver crashes or hangs in a test, the check goes on with the tests after it. Software renderers are left out, and an API without a driver is listed but does not count as a problem. The stress runs open a window for a
 few seconds each. The check is short: for faults that need time, heat or real play, use the other modes.
 
 - Point at a setting to see what it does. Settings that make no sense for the current choice are greyed out.
@@ -566,7 +566,6 @@ Direct3D 12 on the same computer, with vkd3d-proton 3.2 and with Wine's own impl
 | `viewport_scissor` | vkd3d-proton | The same picture as with DXVK above |
 | `predication` | vkd3d-proton | Draws are left out although the value allows them |
 | `indirect_constants` | both | Root constants from an indirect buffer have no effect; vkd3d-proton needs a Vulkan extension this GPU cannot fully support |
-| `sampler_feedback` | vkd3d-proton | Also marks regions further away from a sample. WARP marks only those next to it at most |
 | `bundles`, `immediate_writes`, `render_passes`, `cached_pipeline` | Wine | No effect, or reported as not implemented |
 
 New Direct3D 12 memory is not always zero: on WARP, a program can get back pieces it used before. Microsoft only says "almost always", so this is

@@ -26,7 +26,6 @@ const Fault kFaults[] = {
     {"d3d12", "vkd3d-proton", "viewport_scissor", "vkd3d-proton 3.2", "A scissor that starts left of or above the viewport is moved but keeps its size"},
     {"d3d12", "vkd3d-proton", "predication", "vkd3d-proton 3.2", "Draws are left out although the value allows them"},
     {"d3d12", "vkd3d-proton", "indirect_constants", "vkd3d-proton 3.2", "Root constants from an indirect buffer have no effect without a Vulkan extension this GPU may lack"},
-    {"d3d12", "vkd3d-proton", "sampler_feedback", "vkd3d-proton 3.2", "Also marks regions further away from a sample"},
     {"d3d12", "wine", "indirect_constants", "Wine 11.23", "Root constants from an indirect buffer have no effect"},
     {"d3d12", "wine", "bundles", "Wine 11.23", "Not implemented"},
     {"d3d12", "wine", "immediate_writes", "Wine 11.23", "Not implemented"},

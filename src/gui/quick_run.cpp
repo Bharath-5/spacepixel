@@ -12,6 +12,7 @@ const struct { const char *id, *name; } kApis[] = {{"vulkan", "Vulkan"}, {"openc
     {"d3d11", "Direct3D 11"}, {"d3d12", "Direct3D 12"},
 #endif
 };
+constexpr int kMaxRestarts = 8;
 struct Device { size_t api; std::string id, name; };
 std::string lower(std::string s) { for (auto& c : s) c = (char)std::tolower((unsigned char)c); return s; }
 // Only GPUs, unless a software renderer is asked for.
@@ -81,7 +82,16 @@ int runQuick(const Options& o, const std::function<bool()>& stop, bool tell, dou
             if (stress && !o.headless && p.state == QuickState::Missing && !stop()) {   // some GPUs cannot reach the display, which is no fault
                 rep.line("  %s. Again without a window", p.text.c_str()); a.push_back("--headless"); e = run(a, what); judge(p, e); p.text += " (without a window, which this GPU cannot open here)";
             }
-            res.stopped |= e.stopped; usable = p.state != QuickState::Missing;
+            res.stopped |= e.stopped;
+            // Where the driver crashed or hung, go on behind that test, as long as that gets any further.
+            std::string done = o.skip;
+            for (int again = 0; !stress && p.broken && again < kMaxRestarts && !stop(); again++) {
+                for (auto& x : p.problems) if (x.known.empty()) rep.line("  PROBLEM %s: %s", x.id.c_str(), x.detail.c_str());
+                rep.line("  %s. Going on with the other tests", p.text.c_str()); for (auto& id : p.finished) done += (done.empty() ? "" : ",") + id;
+                auto b = a; if (o.skip.empty()) { b.push_back("--skip"); b.push_back(done); } else *(std::find(b.begin(), b.end(), "--skip") + 1) = done;
+                QuickPart q; q.api = p.api; q.device = p.device; q.what = "Tests, continued"; res.parts.push_back(std::move(p)); e = run(b, what); judge(q, e); res.stopped |= e.stopped; p = std::move(q);
+            }
+            usable = p.state != QuickState::Missing;
             if (p.state != QuickState::Good && p.state != QuickState::Known) for (auto& x : p.problems) rep.line("  PROBLEM %s: %s", x.id.c_str(), x.detail.c_str());
             rep.line("  %s", p.text.c_str()); res.parts.push_back(std::move(p));
         }

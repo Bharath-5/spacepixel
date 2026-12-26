@@ -55,8 +55,12 @@ T.push_back({9, "sampler_feedback", "SAMPLER FEEDBACK", {"sm:6.5", "feedback"}, 
         const UINT zero[4]{}; c.to(t, kSrvState); e.heaps(c); c.to(f, kUavState); c->ClearUnorderedAccessViewUint(gpu, cpu, f.get(), zero, 0, nullptr); c.to(f, kUavState); e.go(c, p, s, 1); (void)own;
         c.to(f, D3D12_RESOURCE_STATE_RESOLVE_SOURCE); c.to(out, D3D12_RESOURCE_STATE_RESOLVE_DEST); as<ID3D12GraphicsCommandList1>(c)->ResolveSubresourceRegion(out.get(), 0, 0, 0, f.get(), 0, nullptr, DXGI_FORMAT_R8_UINT, D3D12_RESOLVE_MODE_DECODE_SAMPLER_FEEDBACK);
     };
-    e.check = [=, &e] {   // drivers may mark the regions next to a sample as well, but not with a finer mip level
-        auto v = e.px<uint8_t>(out); const uint32_t mip[4] = {2, 0, 1, 3}; for (uint32_t k = 0; k < 64; k++) { uint32_t x = k & 7, y = k >> 3, m = mip[x / 4 + y / 4 * 2]; int dx = std::abs((int)(x & 3) - 1), dy = std::abs((int)(y & 3) - 1); auto at = strf("mip level asked for in region (%u,%u)", x, y); if (!dx && !dy) e.eq(v[k], m, at.c_str()); else if (dx > 1 || dy > 1) e.eq(v[k], 255u, at.c_str()); else e.expect(v[k] >= m, at + " is too fine"); }
+    e.check = [=, &e] {   // a texel of mip level m covers 2^m times as much, so drivers may mark that whole block of regions and the ones next to it, but only with the level asked for there
+        auto v = e.px<uint8_t>(out); const uint32_t mip[4] = {2, 0, 1, 3}; for (uint32_t k = 0; k < 64; k++) {
+            int x = (int)k & 7, y = (int)k >> 3; auto at = strf("mip level asked for in region (%d,%d)", x, y); if ((x & 3) == 1 && (y & 3) == 1) { e.eq(v[k], mip[x / 4 + y / 4 * 2], at.c_str()); continue; }
+            bool ok = v[k] == 255; for (int n = 0; n < 4; n++) { int s = 1 << mip[n], bx = (1 + (n & 1) * 4) / s * s, by = (1 + (n >> 1) * 4) / s * s; ok |= v[k] == mip[n] && x >= bx - 1 && x <= bx + s && y >= by - 1 && y <= by + s; }
+            e.expect(ok, strf("%s: got %u, which no sample near it asked for", at.c_str(), (unsigned)v[k]));
+        }
     };
 }});
 T.push_back({9, "two_stencil_refs", "FRONT AND BACK STENCIL VALUES", {"two_stencil_refs"}, {}, [](Env& e) {

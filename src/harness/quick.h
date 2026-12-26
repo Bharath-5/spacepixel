@@ -10,6 +10,8 @@ struct QuickPart {
     std::string api, device, what;                               // what: "Tests" or "Stress"; empty for an API without a device
     QuickState state = QuickState::Good; std::string text;       // text: the outcome in one line
     std::vector<QuickProblem> problems; std::string folder;      // folder: of the full report, inside the quick check's own
+    std::vector<std::string> finished;                           // the tests that need no other try if the driver brought the run down; the one it did that in is last
+    bool broken = false;                                         // it did, before all tests had run
 };
 struct QuickResult { std::vector<QuickPart> parts; bool stopped = false; double seconds = 0; };
 QuickState verdict(const QuickResult&);

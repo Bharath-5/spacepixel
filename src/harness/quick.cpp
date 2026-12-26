@@ -42,7 +42,8 @@ void judge(QuickPart& p, const QuickEnd& e) {
     }
     size_t pass = 0, skip = 0, known = 0, fresh = 0, open = 0; bool told = false;
     for (auto& t : r.tests) {
-        if (t.status == "PASS") pass++; else if (t.status == "SKIPPED") skip++; else if (t.status != "FAIL") open++;
+        if (t.status == "PASS") pass++; else if (t.status == "SKIPPED") skip += t.detail != kLeftOut; else if (t.status != "FAIL") open++;
+        if (t.status == "PASS" || t.status == "FAIL" || (t.status == "SKIPPED" && t.detail != kLeftOut)) p.finished.push_back(t.id);
         if (t.status != "FAIL") continue;
         (t.known.empty() ? fresh : known)++; told |= !r.fatal.empty() && t.detail == r.fatal;
         std::string pics = dir + "/failures/" + t.id; std::error_code x; if (!std::filesystem::exists(pics + "-actual.png", x)) pics.clear();
@@ -51,6 +52,10 @@ void judge(QuickPart& p, const QuickEnd& e) {
     std::stable_sort(p.problems.begin(), p.problems.end(), [](auto& a, auto& b) { return a.known.empty() && !b.known.empty(); });   // new ones first
     if (fresh) p.state = QuickState::Bad; else if (known && p.state == QuickState::Good) p.state = QuickState::Known;
     for (auto& x : r.problems) bad("stress", x);
+    // Without a report, the log says which tests were done.
+    if (!loaded) for (auto& l : e.lines) if (auto i = l.find("] ["); i != l.npos && l.find(kLeftOut) == l.npos) for (const char* w : {"] PASS    ", "] FAIL    ", "] SKIPPED "}) if (auto j = l.find(w, i + 3); j != l.npos) { auto s = l.substr(j + 10); p.finished.push_back(s.substr(0, s.find(' '))); }
+    if (!last.empty() && !loaded) p.finished.push_back(last);
+    p.broken = (e.crashed || e.silent || !r.fatal.empty()) && !p.finished.empty() && (!loaded || open);
     std::string at = last.empty() ? "" : " in " + last;
     if (!r.fatal.empty()) { if (!told) bad("stopped", r.fatal); p.state = QuickState::Bad; }
     else if (e.silent) bad(last.empty() ? "hang" : last, "nothing happened for too long" + at + ", so the check ended it. The driver probably hangs");
