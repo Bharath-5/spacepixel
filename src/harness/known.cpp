@@ -13,6 +13,7 @@ const Fault kFaults[] = {
     {"vulkan", "intel-windows", "dynamic_depth_range", "31.0.101.4502", "vkCmdSetDepthClipNegativeOneToOneEXT has no effect"},
     {"vulkan", "intel-windows", "ycbcr_444", "31.0.101.4502", "The driver crashes with a two-plane 4:4:4 image although it reports support"},
     {"d3d12", "intel-windows", "stream_output", "31.0.101.4502", "Colours captured from a geometry shader are lost, positions are right"},
+    {"opencl", "intel-windows", "svm_free_queued", "31.0.101.4502", "The driver crashes when shared memory is freed in a queue with a callback", 0, 0, 0, true},
     {"d3d11", "intel-windows", "tile_copies", "31.0.101.4502", "The device is lost with an internal driver error after tiles of a buffer are mapped"},
     {"vulkan", "intel-mesa", "shader_clock", "Mesa 26.3.3, HD Graphics 530", "The shader clock sometimes starts again from a small value while a shader runs, so time goes backwards", 0, 0, 0, true},
     {"vulkan", "lavapipe", "solid_rect", "Mesa 26.3.3", "A solid rectangle that starts at or past the centre of the target is written as zeros"},

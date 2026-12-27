@@ -56,6 +56,9 @@ tiles of a buffer, with one `UpdateTileMappings` call for two regions and one `C
 to blame. `tiled_resources`, which maps one region per call and never uses `CopyTileMappings`, passes. NVIDIA and WARP pass both tests. The program
 makes a new device afterwards, and the tests that follow are not affected.
 
+`svm_free_queued` crashes there with OpenCL (in `igdrcl64.dll`): in all 16 runs on its own, but in only some of the complete checks. The test frees shared
+memory with `clEnqueueSVMFree` and a callback that calls `clSVMFree`. It passes on NVIDIA. The cause is not known, and it is not reported yet.
+
 Direct3D 11 stability runs on the same NVIDIA GPU use more and more memory: private memory grew from 691 to 1515 MB in 15
 minutes, with no sign of levelling off and no wrong results. The program's own data stayed at 10 MB or less, so the memory is
 held outside it. On the Intel GPU of the same laptop, the same program stayed flat (777 to 808 MB in 10 minutes and more

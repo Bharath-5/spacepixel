@@ -17,7 +17,7 @@ public:
     std::string deviceName() const override { return strf("%s [%s %s]", cl.name.c_str(), cl.platName.c_str(), cl.driver.c_str()); }
     std::string deviceTag() const override { cl_uint v = cl.info<cl_uint>(CL_DEVICE_VENDOR_ID); return std::string("opencl-") + (cl.type & CL_DEVICE_TYPE_CPU ? "cpu" : v == 0x8086 ? "intel" : v == 0x1002 ? "amd" : v == 0x10DE ? "nvidia" : "device"); }
     std::string apiName() const override { return strf("OpenCL %d.%d", cl.version / 100, cl.version / 10 % 10); }
-    Driver driver() const override { return {cl.platName.find("Portable Computing") != std::string::npos ? "pocl" : cl.platName == "rusticl" ? "rusticl" : "", cl.driver}; }
+    Driver driver() const override { return {cl.platName.find("Portable Computing") != std::string::npos ? "pocl" : cl.platName == "rusticl" ? "rusticl" : thisSystem().windowsBuild && cl.platName.find("Intel") != std::string::npos ? "intel-windows" : "", cl.driver}; }
     bool uncapped() const override { return screen->uncapped(); }
     const std::vector<TestInfo>& tests() const override { return infos; }
     std::string skipReason(int i) override { for (auto& n : defs[(size_t)i].need) if (auto m = cl.missing(n); !m.empty()) return m; return ""; }
