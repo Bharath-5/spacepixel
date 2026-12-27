@@ -94,6 +94,7 @@ static void evidence() {
 }
 static void known() {
     CHECK(has(knownFault("solid_rect", "vulkan", {"lavapipe", ""}, {}), "Mesa 26.3.3")); CHECK(knownFault("solid_rect", "vulkan", {"nvidia", ""}, {}).empty() && knownFault("solid_rect", "d3d11", {"lavapipe", ""}, {}).empty() && knownFault("solid_rect", "vulkan", {}, {}).empty());
+    CHECK(!knownFault("tile_copies", "d3d11", {"intel-windows", ""}, {}).empty() && knownFault("tile_copies", "d3d11", {"warp", ""}, {}).empty() && knownFault("tiled_resources", "d3d11", {"intel-windows", ""}, {}).empty());
     CHECK(!knownFault("int64", "d3d12", {"warp", ""}, {20348, 64}).empty() && knownFault("int64", "d3d12", {"warp", ""}, {26100, 64}).empty());                    // fixed in a newer Windows
     CHECK(!knownFault("atomic64_buffer", "d3d12", {"warp", ""}, {26100, 32}).empty() && knownFault("atomic64_buffer", "d3d12", {"warp", ""}, {26100, 64}).empty() && knownFault("atomic64_buffer", "d3d12", {"warp", ""}, {20348, 32}).empty());
     CHECK(!knownFault("memory_budget", "vulkan", {"lavapipe", ""}, {26100, 32}).empty() && knownFault("memory_budget", "vulkan", {"lavapipe", ""}, {0, 32}).empty());

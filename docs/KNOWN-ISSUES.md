@@ -46,7 +46,11 @@ Mesa's Intel driver and on lavapipe, the last two without validation errors. We 
 `stream_output` fails there with Direct3D 12 in every run: of three captured vertices, the positions are right, but the colours are lost. In one run
 part of them survived. The same shader and layout work with Direct3D 11 on that GPU, and with Direct3D 12 on NVIDIA, WARP and vkd3d-proton.
 
-`tile_copies` lost the device there with Direct3D 11 (`DXGI_ERROR_DEVICE_REMOVED`) in the only run so far. The cause is not known.
+`tile_copies` loses the device there with Direct3D 11 in every run (five so far). In the four where the program printed the reason, it was
+`DXGI_ERROR_DRIVER_INTERNAL_ERROR`. In two of them the device was already gone before the test copied any tile: until then it had only mapped
+tiles of a buffer, with one `UpdateTileMappings` call for two regions and one `CopyTileMappings` call. We have not found out which of the two is
+to blame. `tiled_resources`, which maps one region per call and never uses `CopyTileMappings`, passes. NVIDIA and WARP pass both tests. The program
+makes a new device afterwards, and the tests that follow are not affected.
 
 Direct3D 11 stability runs on the same NVIDIA GPU use more and more memory: private memory grew from 691 to 1515 MB in 15
 minutes, with no sign of levelling off and no wrong results. The program's own data stayed at 10 MB or less, so the memory is
