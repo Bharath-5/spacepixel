@@ -156,7 +156,7 @@ void Runner::screenshot(const std::string& name) {
 void Runner::finish(Status s, const std::string& d) {
     auto& r = rec(); r.status = s; r.detail = d; fps_.store(r); active_ = false;
     auto simulated = [&](const std::string& ids) { return ids == "all" || ids == r.info.id; };
-    if ((s == Status::Pass || s == Status::Fail) && !simulated(opt_.injectFail) && !simulated(opt_.injectLost) && !simulated(opt_.injectHang)) r.known = knownFault(r.info.id, opt_.api, driver_);
+    if ((s == Status::Pass || s == Status::Fail) && !simulated(opt_.injectFail) && !simulated(opt_.injectLost) && !simulated(opt_.injectHang)) r.known = knownFault(r.info.id, opt_.api, driver_, thisSystem(), s == Status::Fail);
     int code = s == Status::Pass ? 1 : s == Status::Fail ? 2 : 3;
     hud_.cells[(size_t)cur_] = (uint8_t)code; hud_.status = statusName(s); game_.featureEnd(code);
     std::string tail = d.empty() ? "" : " - " + d; if (s == Status::Fail && !r.known.empty()) tail = " [known fault: " + r.known + "]" + tail;   // first, since d can have several lines

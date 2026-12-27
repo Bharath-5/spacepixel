@@ -9,6 +9,10 @@ llvmpipe's linear rasterizer.
 `dynamic_logic_op` fails on lavapipe (Mesa 26.3.3). A second `vkCmdSetLogicOpEXT` has no effect until some other state changes:
 turning the logic operation off and on again, or binding the same pipeline once more, makes it pass.
 
+`shader_clock` sometimes fails on Mesa's Intel Vulkan driver (26.3.3, HD Graphics 530): in 57 of 221 runs. The clock starts again from a small
+value while a shader runs, so its second reading is smaller than its first, for example `0x2d124` and then `0x2dac`. `GL_ARB_shader_clock` says that
+time increments monotonically and wraps only after 64 bits. The cause is not known, and it is not reported to Mesa yet.
+
 Mesa's OpenCL driver (26.3.3) refuses a buffer made with `CL_MEM_IMMUTABLE_EXT` as a `global const` argument. We found no such rule in the
 specification. `immutable_memory` therefore reads it as `constant`, which works.
 

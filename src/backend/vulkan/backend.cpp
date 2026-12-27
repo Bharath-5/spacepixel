@@ -63,7 +63,7 @@ public:
     std::string deviceName() const override { return name; }
     std::string deviceTag() const override { return vk.props.deviceType == VK_PHYSICAL_DEVICE_TYPE_CPU ? "lavapipe" : vk.props.vendorID == 0x8086 ? "intel" : vk.props.vendorID == 0x1002 ? "amd" : vk.props.vendorID == 0x10DE ? "nvidia" : "gpu"; }
     std::string apiName() const override { return strf("Vulkan %u.%u.%u", VK_API_VERSION_MAJOR(vk.props.apiVersion), VK_API_VERSION_MINOR(vk.props.apiVersion), VK_API_VERSION_PATCH(vk.props.apiVersion)); }
-    Driver driver() const override { return {driverId == VK_DRIVER_ID_NVIDIA_PROPRIETARY ? "nvidia" : driverId == VK_DRIVER_ID_INTEL_PROPRIETARY_WINDOWS ? "intel-windows" : driverId == VK_DRIVER_ID_MESA_LLVMPIPE ? "lavapipe" : "", name}; }
+    Driver driver() const override { return {driverId == VK_DRIVER_ID_NVIDIA_PROPRIETARY ? "nvidia" : driverId == VK_DRIVER_ID_INTEL_PROPRIETARY_WINDOWS ? "intel-windows" : driverId == VK_DRIVER_ID_INTEL_OPEN_SOURCE_MESA ? "intel-mesa" : driverId == VK_DRIVER_ID_MESA_LLVMPIPE ? "lavapipe" : "", name}; }
     bool uncapped() const override { return !swap || swap->uncapped(); }
     const std::vector<TestInfo>& tests() const override { return infos; }
     std::string skipReason(int i) override { for (auto& n : defs[i].need) if (auto m = vk.missing(n); !m.empty()) return m; for (auto& n : defs[i].side) if (auto m = missingSide(vk, n); !m.empty()) return m; return ""; }

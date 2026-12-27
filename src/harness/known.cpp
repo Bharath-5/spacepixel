@@ -3,7 +3,7 @@
 
 namespace {
 constexpr int kServer2022 = 20348;                               // WARP is a part of Windows, so the Windows build says which one it is
-struct Fault { const char *api, *driver, *test, *seen, *why; int firstBuild = 0, lastBuild = 0, bits = 0; };   // 0: any
+struct Fault { const char *api, *driver, *test, *seen, *why; int firstBuild = 0, lastBuild = 0, bits = 0; bool sometimes = false; };   // 0: any; sometimes: the test also passes with the fault
 // A new version of a driver keeps its faults until a run shows otherwise: reports say when one of these tests passes.
 const Fault kFaults[] = {
     {"vulkan", "nvidia", "float_controls2", "610.91 and 621.47", "The driver simplifies (x + 2^24) - 2^24 to x although FPFastMathMode None forbids it. Reported to NVIDIA"},
@@ -14,6 +14,7 @@ const Fault kFaults[] = {
     {"vulkan", "intel-windows", "ycbcr_444", "31.0.101.4502", "The driver crashes with a two-plane 4:4:4 image although it reports support"},
     {"d3d12", "intel-windows", "stream_output", "31.0.101.4502", "Colours captured from a geometry shader are lost, positions are right"},
     {"d3d11", "intel-windows", "tile_copies", "31.0.101.4502", "The device is lost with an internal driver error after tiles of a buffer are mapped"},
+    {"vulkan", "intel-mesa", "shader_clock", "Mesa 26.3.3, HD Graphics 530", "The shader clock sometimes starts again from a small value while a shader runs, so time goes backwards", 0, 0, 0, true},
     {"vulkan", "lavapipe", "solid_rect", "Mesa 26.3.3", "A solid rectangle that starts at or past the centre of the target is written as zeros"},
     {"vulkan", "lavapipe", "dynamic_logic_op", "Mesa 26.3.3", "A second vkCmdSetLogicOpEXT has no effect until some other state changes"},
     {"vulkan", "lavapipe", "memory_budget", "Mesa 26.3.3", "The 32-bit Windows build reports a budget larger than the heap", 1, 0, 32},
@@ -46,9 +47,10 @@ const Fault kFaults[] = {
 };
 }
 System thisSystem() { return {windowsBuild(), (int)sizeof(void*) * 8}; }
-std::string knownFault(const std::string& test, const std::string& api, const Driver& d, const System& s) {
+std::string knownFault(const std::string& test, const std::string& api, const Driver& d, const System& s, bool failed) {
     for (auto& f : kFaults) {
         if (test != f.test || api != f.api || d.kind != f.driver || (f.bits && f.bits != s.bits)) continue;
+        if (f.sometimes && !failed) continue;                     // passing once does not mean that it was fixed
         if ((f.firstBuild && s.windowsBuild < f.firstBuild) || (f.lastBuild && s.windowsBuild > f.lastBuild)) continue;
         return std::string(f.why) + " (seen with " + f.seen + ")";
     }
